@@ -33,6 +33,28 @@ export function useCreateMealPlan() {
   });
 }
 
+export function useCreateMealPlansBatch() {
+  const queryClient = useQueryClient();
+
+  return useMutation<MealPlan[], Error, CreateMealPlanDto[]>({
+    mutationFn: (dtos) => Promise.all(dtos.map((dto) => mealsApi.createMealPlan(dto))),
+    onSuccess: (created) => {
+      queryClient.invalidateQueries({ queryKey: [MEAL_PLANS_QUERY_KEY] });
+      const count = created.length;
+      toast.success(
+        'Meal Planned',
+        count === 1
+          ? 'Added 1 recipe to your schedule.'
+          : `Added ${count} recipes to your schedule.`
+      );
+    },
+    onError: (err) => {
+      queryClient.invalidateQueries({ queryKey: [MEAL_PLANS_QUERY_KEY] });
+      toast.error('Could Not Plan Meal', err.message || 'Please try again.');
+    },
+  });
+}
+
 export function useUpdateMealPlan() {
   const queryClient = useQueryClient();
 

@@ -4,14 +4,12 @@ import {
   Alert,
   BackHandler,
   Image,
-  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
   Share,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -29,7 +27,7 @@ import { useMyRecipes } from '../../recipes';
 import { MealActionSheet } from '../components/meal-action-sheet';
 import { MealPickerModal } from '../components/meal-picker-modal';
 import {
-  useCreateMealPlan,
+  useCreateMealPlansBatch,
   useDeleteMealPlan,
   useMealPlans,
   useUpdateMealPlan,
@@ -86,6 +84,8 @@ export const MealPlanDetailScreen: React.FC<MealPlanDetailScreenProps> = ({
 
   const customPlans = useMealsStore((s) => s.customPlans);
   const renamePlanMeta = useMealsStore((s) => s.renamePlanMeta);
+  const openPlanModal = useMealsStore((s) => s.openPlanModal);
+  const openMealTypeSheet = useMealsStore((s) => s.openMealTypeSheet);
   const planTitle = customPlans[currentWeekIso]?.title || 'My meal plan';
 
   const [refreshing, setRefreshing] = useState(false);
@@ -98,6 +98,7 @@ export const MealPlanDetailScreen: React.FC<MealPlanDetailScreenProps> = ({
     dateLabel: string;
     initialMealType: MealType;
     mode: 'add' | 'replace';
+    showSlotSelector?: boolean;
     targetMealPlanId?: string;
   }>({
     visible: false,
@@ -105,12 +106,11 @@ export const MealPlanDetailScreen: React.FC<MealPlanDetailScreenProps> = ({
     dateLabel: '',
     initialMealType: 'DINNER',
     mode: 'add',
+    showSlotSelector: false,
   });
 
   const [activeSheetPlan, setActiveSheetPlan] = useState<MealPlan | null>(null);
   const [isPlanMenuOpen, setIsPlanMenuOpen] = useState(false);
-  const [isRenameOpen, setIsRenameOpen] = useState(false);
-  const [renameDraft, setRenameDraft] = useState(planTitle);
   const menuProgress = useSharedValue(0);
 
   const {
@@ -124,7 +124,7 @@ export const MealPlanDetailScreen: React.FC<MealPlanDetailScreenProps> = ({
   });
 
   const { data: myRecipes = [], refetch: refetchRecipes } = useMyRecipes();
-  const createMutation = useCreateMealPlan();
+  const createBatchMutation = useCreateMealPlansBatch();
   const updateMutation = useUpdateMealPlan();
   const deleteMutation = useDeleteMealPlan();
 
@@ -277,36 +277,68 @@ export const MealPlanDetailScreen: React.FC<MealPlanDetailScreenProps> = ({
   };
 
   const handleOpenAddForDay = (dateIso: string, dateLabel: string) => {
-    setPickerState({
-      visible: true,
-      dateIso,
-      dateLabel,
-      initialMealType: 'DINNER',
-      mode: 'add',
+    openMealTypeSheet((selection) => {
+      if (selection === 'ANY') {
+        const dayPlans = plansByDate.get(dateIso) || [];
+        const usedTypes = new Set(dayPlans.map((p) => p.mealType));
+        const nextSlot =
+          MEAL_SLOTS.find((slot) => !usedTypes.has(slot.type))?.type || 'DINNER';
+
+        setPickerState({
+          visible: true,
+          dateIso,
+          dateLabel,
+          initialMealType: nextSlot,
+          mode: 'add',
+          showSlotSelector: true,
+        });
+        return;
+      }
+
+      setPickerState({
+        visible: true,
+        dateIso,
+        dateLabel,
+        initialMealType: selection,
+        mode: 'add',
+        showSlotSelector: false,
+      });
     });
   };
 
-  const handleSelectRecipe = (recipeId: string, mealType: MealType) => {
+  const handleSelectRecipes = (recipeIds: string[], mealType: MealType) => {
+    if (recipeIds.length === 0) return;
+
     if (pickerState.mode === 'replace' && pickerState.targetMealPlanId) {
       updateMutation.mutate(
-        { id: pickerState.targetMealPlanId, data: { recipeId } },
+        { id: pickerState.targetMealPlanId, data: { recipeId: recipeIds[0] } },
         {
           onSuccess: () =>
-            setPickerState((prev) => ({ ...prev, visible: false, targetMealPlanId: undefined })),
+            setPickerState((prev) => ({
+              ...prev,
+              visible: false,
+              showSlotSelector: false,
+              targetMealPlanId: undefined,
+            })),
         }
       );
       return;
     }
 
-    createMutation.mutate(
-      {
+    createBatchMutation.mutate(
+      recipeIds.map((recipeId) => ({
         date: pickerState.dateIso,
         mealType,
         recipeId,
-      },
+      })),
       {
         onSuccess: () =>
-          setPickerState((prev) => ({ ...prev, visible: false, targetMealPlanId: undefined })),
+          setPickerState((prev) => ({
+            ...prev,
+            visible: false,
+            showSlotSelector: false,
+            targetMealPlanId: undefined,
+          })),
       }
     );
   };
@@ -322,17 +354,6 @@ export const MealPlanDetailScreen: React.FC<MealPlanDetailScreenProps> = ({
       },
     ]);
   };
-
-  const existingByTypeForPicker = useMemo(() => {
-    const dayPlans = plansByDate.get(pickerState.dateIso) || [];
-    const grouped: Partial<Record<MealType, Set<string>>> = {};
-    for (const slot of MEAL_SLOTS) {
-      grouped[slot.type] = new Set(
-        dayPlans.filter((p) => p.mealType === slot.type).map((p) => p.recipeId)
-      );
-    }
-    return grouped;
-  }, [plansByDate, pickerState.dateIso]);
 
   const activeSheetTitle = activeSheetPlan
     ? activeSheetPlan.recipe?.title || recipesById.get(activeSheetPlan.recipeId)?.title
@@ -618,12 +639,17 @@ export const MealPlanDetailScreen: React.FC<MealPlanDetailScreenProps> = ({
         initialMealType={pickerState.initialMealType}
         dateLabel={pickerState.dateLabel}
         mode={pickerState.mode}
-        existingByType={existingByTypeForPicker}
-        isSubmitting={createMutation.isPending || updateMutation.isPending}
+        showSlotSelector={pickerState.showSlotSelector}
+        isSubmitting={createBatchMutation.isPending || updateMutation.isPending}
         onClose={() =>
-          setPickerState((prev) => ({ ...prev, visible: false, targetMealPlanId: undefined }))
+          setPickerState((prev) => ({
+            ...prev,
+            visible: false,
+            showSlotSelector: false,
+            targetMealPlanId: undefined,
+          }))
         }
-        onSelectRecipe={handleSelectRecipe}
+        onSelectRecipes={handleSelectRecipes}
         onNavigateToCreateRecipe={onNavigateToCreateRecipe}
       />
 
@@ -677,10 +703,13 @@ export const MealPlanDetailScreen: React.FC<MealPlanDetailScreenProps> = ({
               <TouchableOpacity
                 activeOpacity={0.7}
                 onPress={() =>
-                  closePlanMenu(() => {
-                    setRenameDraft(planTitle);
-                    setIsRenameOpen(true);
-                  })
+                  closePlanMenu(() =>
+                    openPlanModal({
+                      mode: 'edit',
+                      initialTitle: planTitle,
+                      onSubmit: (newTitle) => renamePlanMeta(currentWeekIso, newTitle),
+                    })
+                  )
                 }
                 className="flex-row items-center justify-between px-4 py-4"
               >
@@ -706,55 +735,6 @@ export const MealPlanDetailScreen: React.FC<MealPlanDetailScreenProps> = ({
           </Animated.View>
         </View>
       )}
-
-      {/* Rename Modal */}
-      <Modal
-        visible={isRenameOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setIsRenameOpen(false)}
-      >
-        <View className="flex-1 bg-black/40 items-center justify-center px-6">
-          <View className="w-full bg-surface rounded-2xl border border-border p-5">
-            <Text style={{ fontFamily: fonts.bold }} className="text-base text-text-primary mb-3">
-              Rename Meal Plan
-            </Text>
-            <TextInput
-              value={renameDraft}
-              onChangeText={setRenameDraft}
-              placeholder="My meal plan"
-              placeholderTextColor={colors.textSecondary}
-              maxLength={60}
-              autoFocus
-              style={{ fontFamily: fonts.medium }}
-              className="bg-background rounded-xl border border-border px-4 h-[48px] text-sm text-text-primary mb-4"
-            />
-            <View className="flex-row gap-2.5">
-              <TouchableOpacity
-                activeOpacity={0.75}
-                onPress={() => setIsRenameOpen(false)}
-                className="flex-1 h-[48px] rounded-xl bg-surface border border-border items-center justify-center"
-              >
-                <Text style={{ fontFamily: fonts.semiBold }} className="text-sm text-text-primary">
-                  Cancel
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={() => {
-                  renamePlanMeta(currentWeekIso, renameDraft);
-                  setIsRenameOpen(false);
-                }}
-                className="flex-1 h-[48px] rounded-xl bg-primary items-center justify-center"
-              >
-                <Text style={{ fontFamily: fonts.bold }} className="text-sm text-on-primary">
-                  Save
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 };

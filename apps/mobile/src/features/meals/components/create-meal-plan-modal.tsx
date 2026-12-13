@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  BackHandler,
   Keyboard,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -11,7 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BlurView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, {
   Easing,
@@ -21,86 +21,96 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
+import { useBlurTargetRef } from '../../../shared/services/blur-target';
 import { colors, fonts } from '../../../shared/theme/tokens';
-import { addDays, formatIsoDate, formatWeekRangeLabel, getSundayOfWeek } from '../utils/date.utils';
+import { useMealsStore } from '../store/meals.store';
 
-interface CreateMealPlanModalProps {
-  visible: boolean;
-  onClose: () => void;
-  onCreate: (weekStartIso: string, title: string) => void;
-}
+export const CreateMealPlanModal: React.FC = () => {
+  const blurTargetRef = useBlurTargetRef();
+  const modal = useMealsStore((s) => s.modal);
+  const closePlanModal = useMealsStore((s) => s.closePlanModal);
 
-export const CreateMealPlanModal: React.FC<CreateMealPlanModalProps> = ({
-  visible,
-  onClose,
-  onCreate,
-}) => {
-  const insets = useSafeAreaInsets();
   const [isMounted, setIsMounted] = useState(false);
-  const [title, setTitle] = useState('My meal plan');
-  const [selectedWeekOffset, setSelectedWeekOffset] = useState(0);
+  const [title, setTitle] = useState('');
   const [isFocused, setIsFocused] = useState(false);
 
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const progress = useSharedValue(0);
   const isClosingRef = useRef(false);
-
-  const weekOptions = useMemo(() => {
-    const baseSunday = getSundayOfWeek(new Date());
-    return [0, 1, 2, 3].map((offset) => {
-      const sunday = addDays(baseSunday, offset * 7);
-      return {
-        offset,
-        iso: formatIsoDate(sunday),
-        label:
-          offset === 0
-            ? 'This week'
-            : offset === 1
-            ? 'Next week'
-            : `+${offset} weeks`,
-        range: formatWeekRangeLabel(sunday),
-      };
-    });
-  }, []);
+  const rafRef = useRef<number | null>(null);
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (visible) {
+    if (modal.visible) {
       isClosingRef.current = false;
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      if (focusTimerRef.current) {
+        clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = null;
+      }
       cancelAnimation(progress);
       progress.value = 0;
-      setTitle('My meal plan');
-      setSelectedWeekOffset(0);
+      setTitle(modal.initialTitle);
       setIsMounted(true);
-      requestAnimationFrame(() => {
+
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
         if (!isClosingRef.current) {
           progress.value = withTiming(1, {
-            duration: 240,
+            duration: 190,
             easing: Easing.out(Easing.cubic),
           });
         }
       });
+
+      // Focus input after entrance animation finishes so the keyboard never
+      // causes a layout jump mid-transition.
+      focusTimerRef.current = setTimeout(() => {
+        if (!isClosingRef.current) {
+          inputRef.current?.focus();
+        }
+      }, 210);
     }
-  }, [visible, progress]);
+
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      if (focusTimerRef.current) {
+        clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = null;
+      }
+    };
+  }, [modal.visible, modal.initialTitle, progress]);
 
   const finishClose = useCallback(
     (afterClose?: () => void) => {
       isClosingRef.current = false;
       setIsMounted(false);
-      onClose();
+      closePlanModal();
       afterClose?.();
     },
-    [onClose]
+    [closePlanModal]
   );
 
   const handleClose = useCallback(
     (afterClose?: () => void) => {
       if (!isMounted || isClosingRef.current) return;
       isClosingRef.current = true;
+      if (focusTimerRef.current) {
+        clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = null;
+      }
       Keyboard.dismiss();
 
       progress.value = withTiming(
         0,
         {
-          duration: 190,
+          duration: 140,
           easing: Easing.in(Easing.cubic),
         },
         (finished) => {
@@ -113,11 +123,21 @@ export const CreateMealPlanModal: React.FC<CreateMealPlanModalProps> = ({
     [finishClose, isMounted, progress]
   );
 
-  const handleSubmit = () => {
-    const chosen = weekOptions[selectedWeekOffset] || weekOptions[0];
-    const finalTitle = title.trim() || 'My meal plan';
+  useEffect(() => {
+    if (!isMounted) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      handleClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [isMounted, handleClose]);
+
+  const handleSave = () => {
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    const submitFn = modal.onSubmit;
     handleClose(() => {
-      onCreate(chosen.iso, finalTitle);
+      submitFn?.(trimmed);
     });
   };
 
@@ -125,164 +145,113 @@ export const CreateMealPlanModal: React.FC<CreateMealPlanModalProps> = ({
     opacity: progress.value,
   }));
 
-  const sheetStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: (1 - progress.value) * 340 }],
+  const cardStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [{ scale: 0.94 + progress.value * 0.06 }],
   }));
-
-  const selectedOption = weekOptions[selectedWeekOffset] || weekOptions[0];
 
   if (!isMounted) return null;
 
+  const isEdit = modal.mode === 'edit';
+  const canSubmit = title.trim().length > 0;
+
   return (
-    <Modal
-      visible={isMounted}
-      transparent
-      statusBarTranslucent
-      animationType="none"
-      onRequestClose={() => handleClose()}
-    >
+    <View style={[StyleSheet.absoluteFill, { zIndex: 80 }]}>
+      {/* Blurred Backdrop in the same window hierarchy as BlurTargetView */}
+      <Animated.View style={[StyleSheet.absoluteFill, backdropStyle]}>
+        <BlurView
+          blurTarget={blurTargetRef}
+          blurMethod="dimezisBlurView"
+          intensity={24}
+          tint="dark"
+          style={StyleSheet.absoluteFill}
+        />
+        <Pressable
+          style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(15, 23, 42, 0.22)' }]}
+          onPress={() => handleClose()}
+        />
+      </Animated.View>
+
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        className="flex-1 justify-end"
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        enabled={Platform.OS === 'ios'}
+        pointerEvents="box-none"
+        className="flex-1 items-center justify-center px-6"
       >
-        {/* Dimmed Backdrop */}
+        {/* Simple Centered Popup Card */}
         <Animated.View
-          style={[
-            StyleSheet.absoluteFill,
-            backdropStyle,
-            { backgroundColor: 'rgba(0, 0, 0, 0.4)' },
-          ]}
+          needsOffscreenAlphaCompositing
+          style={cardStyle}
+          className="w-full max-w-[340px] bg-surface rounded-2xl border border-border p-5"
         >
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => handleClose()} />
-        </Animated.View>
+          <Text
+            style={{ fontFamily: fonts.bold }}
+            className="text-[18px] text-text-primary tracking-tight mb-1"
+          >
+            {isEdit ? 'Rename meal plan' : 'New meal plan'}
+          </Text>
+          <Text
+            style={{ fontFamily: fonts.regular }}
+            className="text-xs text-text-secondary mb-4"
+          >
+            Give your weekly meal plan a simple name
+          </Text>
 
-        {/* Compact Bottom Sheet */}
-        <Animated.View
-          style={[
-            sheetStyle,
-            { paddingBottom: Math.max(insets.bottom + 16, 24) },
-          ]}
-          className="bg-surface rounded-t-[28px] px-5 pt-3 border-t border-border"
-        >
-          {/* Drag Pill */}
-          <View className="w-10 h-1 rounded-full bg-border self-center mb-4" />
+          <View
+            className={`flex-row items-center bg-background h-[50px] rounded-xl border px-3.5 mb-5 ${
+              isFocused ? 'border-primary-dark' : 'border-border'
+            }`}
+          >
+            <TextInput
+              ref={inputRef}
+              value={title}
+              onChangeText={setTitle}
+              onFocus={() => setIsFocused(true)}
+              onBlur={() => setIsFocused(false)}
+              placeholder="e.g. My meal plan"
+              placeholderTextColor={colors.textSecondary}
+              maxLength={60}
+              returnKeyType="done"
+              onSubmitEditing={handleSave}
+              style={{ fontFamily: fonts.medium }}
+              className="flex-1 h-full text-[15px] text-text-primary"
+            />
+            {Boolean(title) && (
+              <TouchableOpacity
+                onPress={() => setTitle('')}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Ionicons name="close-circle" size={17} color={colors.textSecondary} />
+              </TouchableOpacity>
+            )}
+          </View>
 
-          {/* Header */}
-          <View className="flex-row items-center justify-between mb-5">
-            <Text
-              style={{ fontFamily: fonts.bold }}
-              className="text-[19px] text-text-primary tracking-tight"
+          <View className="flex-row gap-2.5">
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => handleClose()}
+              className="flex-1 h-[48px] rounded-xl bg-surface-low items-center justify-center"
             >
-              New meal plan
-            </Text>
+              <Text style={{ fontFamily: fonts.semiBold }} className="text-sm text-text-primary">
+                Cancel
+              </Text>
+            </TouchableOpacity>
 
             <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => handleClose()}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              accessibilityLabel="Close"
-              className="w-9 h-9 rounded-full bg-surface-low items-center justify-center"
-            >
-              <Ionicons name="close" size={18} color={colors.textSecondary} />
-            </TouchableOpacity>
-          </View>
-
-          {/* Plan Name Input */}
-          <View className="mb-5">
-            <Text
-              style={{ fontFamily: fonts.semiBold }}
-              className="text-xs text-text-secondary uppercase tracking-wider mb-2"
-            >
-              Plan name
-            </Text>
-            <View
-              className={`flex-row items-center bg-background h-[50px] rounded-xl border px-3.5 ${
-                isFocused ? 'border-primary-dark' : 'border-border'
+              activeOpacity={0.85}
+              disabled={!canSubmit}
+              onPress={handleSave}
+              className={`flex-1 h-[48px] rounded-xl bg-primary items-center justify-center ${
+                !canSubmit ? 'opacity-50' : ''
               }`}
             >
-              <TextInput
-                value={title}
-                onChangeText={setTitle}
-                onFocus={() => setIsFocused(true)}
-                onBlur={() => setIsFocused(false)}
-                placeholder="e.g. My meal plan"
-                placeholderTextColor={colors.textSecondary}
-                maxLength={60}
-                returnKeyType="done"
-                onSubmitEditing={handleSubmit}
-                style={{ fontFamily: fonts.medium }}
-                className="flex-1 h-full text-[15px] text-text-primary"
-              />
-              {Boolean(title) && (
-                <TouchableOpacity
-                  onPress={() => setTitle('')}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                >
-                  <Ionicons name="close-circle" size={17} color={colors.textSecondary} />
-                </TouchableOpacity>
-              )}
-            </View>
-          </View>
-
-          {/* Compact Week Pills */}
-          <View className="mb-6">
-            <View className="flex-row items-center justify-between mb-2.5">
-              <Text
-                style={{ fontFamily: fonts.semiBold }}
-                className="text-xs text-text-secondary uppercase tracking-wider"
-              >
-                Week
+              <Text style={{ fontFamily: fonts.bold }} className="text-sm text-on-primary">
+                {isEdit ? 'Save' : 'Create'}
               </Text>
-              <Text
-                style={{ fontFamily: fonts.semiBold }}
-                className="text-xs text-primary-dark"
-              >
-                {selectedOption.range}
-              </Text>
-            </View>
-
-            <View className="flex-row gap-2">
-              {weekOptions.map((opt) => {
-                const isSelected = selectedWeekOffset === opt.offset;
-                return (
-                  <TouchableOpacity
-                    key={opt.iso}
-                    activeOpacity={0.75}
-                    onPress={() => setSelectedWeekOffset(opt.offset)}
-                    hitSlop={{ top: 6, bottom: 6, left: 2, right: 2 }}
-                    className={`flex-1 h-[42px] rounded-xl border items-center justify-center px-1.5 ${
-                      isSelected
-                        ? 'bg-primary-tint border-primary-dark/40'
-                        : 'bg-surface-low border-transparent'
-                    }`}
-                  >
-                    <Text
-                      style={{ fontFamily: isSelected ? fonts.bold : fonts.medium }}
-                      className={`text-xs ${
-                        isSelected ? 'text-primary-dark' : 'text-text-secondary'
-                      }`}
-                      numberOfLines={1}
-                    >
-                      {opt.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+            </TouchableOpacity>
           </View>
-
-          {/* Primary CTA */}
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={handleSubmit}
-            className="h-[52px] rounded-xl bg-primary items-center justify-center"
-          >
-            <Text style={{ fontFamily: fonts.bold }} className="text-[15px] text-on-primary">
-              Create meal plan
-            </Text>
-          </TouchableOpacity>
         </Animated.View>
       </KeyboardAvoidingView>
-    </Modal>
+    </View>
   );
 };

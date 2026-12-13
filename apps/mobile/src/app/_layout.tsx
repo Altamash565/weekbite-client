@@ -1,7 +1,8 @@
 import 'react-native-gesture-handler';
 import '../../global.css';
-import React from 'react';
+import React, { useRef } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { BlurTargetView } from 'expo-blur';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -15,7 +16,9 @@ import {
 } from '@expo-google-fonts/plus-jakarta-sans';
 import { colors } from '../shared/theme/tokens';
 import { ToastContainer } from '../shared/components/toast-container';
+import { BlurTargetProvider } from '../shared/services/blur-target';
 import { useCurrentUser } from '../features/auth';
+import { CreateMealPlanModal, MealTypeOptionsSheet } from '../features/meals';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -64,6 +67,7 @@ function RootNavigator() {
 }
 
 export function RootLayout() {
+  const blurTargetRef = useRef<React.ComponentRef<typeof View>>(null);
   const [fontsLoaded] = useFonts({
     PlusJakartaSans_400Regular,
     PlusJakartaSans_500Medium,
@@ -83,10 +87,16 @@ export function RootLayout() {
     <QueryClientProvider client={queryClient}>
       <SafeAreaProvider>
         <GestureHandlerRootView style={{ flex: 1 }}>
-          <View className="flex-1 bg-background">
-            <RootNavigator />
-            <ToastContainer />
-          </View>
+          <BlurTargetProvider value={blurTargetRef}>
+            <View className="flex-1 bg-background">
+              <BlurTargetView ref={blurTargetRef} style={{ flex: 1 }}>
+                <RootNavigator />
+              </BlurTargetView>
+              <CreateMealPlanModal />
+              <MealTypeOptionsSheet />
+              <ToastContainer />
+            </View>
+          </BlurTargetProvider>
         </GestureHandlerRootView>
       </SafeAreaProvider>
     </QueryClientProvider>

@@ -5,6 +5,7 @@ export * from './store/meals.store';
 export * from './components/meal-plan-card';
 export * from './components/meal-plan-collage-card';
 export * from './components/create-meal-plan-modal';
+export * from './components/meal-type-options-sheet';
 export * from './components/meal-picker-modal';
 export * from './components/meal-action-sheet';
 export * from './screens/meals-screen';

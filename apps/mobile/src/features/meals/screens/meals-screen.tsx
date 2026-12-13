@@ -11,7 +11,6 @@ import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useMyRecipes } from '../../recipes';
-import { CreateMealPlanModal } from '../components/create-meal-plan-modal';
 import { MealPlanCollageCard } from '../components/meal-plan-collage-card';
 import { useMealPlans } from '../hooks/useMeals';
 import { useMealsStore } from '../store/meals.store';
@@ -46,12 +45,12 @@ export const MealsScreen: React.FC<MealsScreenProps> = ({ onOpenMealPlan }) => {
   );
 
   const [refreshing, setRefreshing] = useState(false);
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
 
   const sortOrder = useMealsStore((s) => s.sortOrder);
   const toggleSortOrder = useMealsStore((s) => s.toggleSortOrder);
   const customPlans = useMealsStore((s) => s.customPlans);
   const upsertPlanMeta = useMealsStore((s) => s.upsertPlanMeta);
+  const openPlanModal = useMealsStore((s) => s.openPlanModal);
 
   const {
     data: mealPlans = [],
@@ -152,10 +151,16 @@ export const MealsScreen: React.FC<MealsScreenProps> = ({ onOpenMealPlan }) => {
     setRefreshing(false);
   };
 
-  const handleCreatePlan = (weekStartIso: string, title: string) => {
-    upsertPlanMeta(weekStartIso, title);
-    setIsCreateOpen(false);
-    onOpenMealPlan?.(weekStartIso);
+  const handleCreatePlan = (title: string) => {
+    let targetWeekIso = currentWeekIso;
+    let offset = 0;
+    while (customPlans[targetWeekIso] && offset < 52) {
+      offset += 1;
+      targetWeekIso = formatIsoDate(addDays(currentSunday, offset * 7));
+    }
+
+    upsertPlanMeta(targetWeekIso, title);
+    onOpenMealPlan?.(targetWeekIso);
   };
 
   return (
@@ -258,20 +263,19 @@ export const MealsScreen: React.FC<MealsScreenProps> = ({ onOpenMealPlan }) => {
       {/* Floating Action Button (+) matching RecipesScreen */}
       <TouchableOpacity
         activeOpacity={0.9}
-        onPress={() => setIsCreateOpen(true)}
+        onPress={() =>
+          openPlanModal({
+            mode: 'create',
+            initialTitle: '',
+            onSubmit: handleCreatePlan,
+          })
+        }
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         accessibilityLabel="Create meal plan"
         className="absolute right-5 bottom-4 w-14 h-14 rounded-[8px] bg-primary items-center justify-center"
       >
         <Ionicons name="add" size={30} color={colors.onPrimary} />
       </TouchableOpacity>
-
-      {/* Create Meal Plan Modal */}
-      <CreateMealPlanModal
-        visible={isCreateOpen}
-        onClose={() => setIsCreateOpen(false)}
-        onCreate={handleCreatePlan}
-      />
     </View>
   );
 };

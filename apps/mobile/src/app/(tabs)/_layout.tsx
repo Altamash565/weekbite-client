@@ -23,7 +23,7 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        animation: 'fade',
+        animation: 'none',
       }}
       tabBar={({ state, navigateToTab }) => {
         const currentRoute = state.routes[state.index]?.name ?? 'index';
