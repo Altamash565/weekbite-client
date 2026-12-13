@@ -18,7 +18,7 @@ import { colors } from '../shared/theme/tokens';
 import { ToastContainer } from '../shared/components/toast-container';
 import { BlurTargetProvider } from '../shared/services/blur-target';
 import { useCurrentUser } from '../features/auth';
-import { CreateMealPlanModal, MealTypeOptionsSheet } from '../features/meals';
+import { CreateMealPlanModal, MealPickerModal, MealTypeOptionsSheet } from '../features/meals';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -94,6 +94,7 @@ export function RootLayout() {
               </BlurTargetView>
               <CreateMealPlanModal />
               <MealTypeOptionsSheet />
+              <MealPickerModal />
               <ToastContainer />
             </View>
           </BlurTargetProvider>

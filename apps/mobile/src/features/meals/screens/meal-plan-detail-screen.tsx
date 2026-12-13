@@ -25,7 +25,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useMyRecipes } from '../../recipes';
 import { MealActionSheet } from '../components/meal-action-sheet';
-import { MealPickerModal } from '../components/meal-picker-modal';
 import {
   useCreateMealPlansBatch,
   useDeleteMealPlan,
@@ -86,28 +85,13 @@ export const MealPlanDetailScreen: React.FC<MealPlanDetailScreenProps> = ({
   const renamePlanMeta = useMealsStore((s) => s.renamePlanMeta);
   const openPlanModal = useMealsStore((s) => s.openPlanModal);
   const openMealTypeSheet = useMealsStore((s) => s.openMealTypeSheet);
+  const openMealPicker = useMealsStore((s) => s.openMealPicker);
+  const setMealPickerSubmitting = useMealsStore((s) => s.setMealPickerSubmitting);
+  const closeMealPicker = useMealsStore((s) => s.closeMealPicker);
   const planTitle = customPlans[currentWeekIso]?.title || 'My meal plan';
 
   const [refreshing, setRefreshing] = useState(false);
   const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
-
-  // Picker & Sheet State
-  const [pickerState, setPickerState] = useState<{
-    visible: boolean;
-    dateIso: string;
-    dateLabel: string;
-    initialMealType: MealType;
-    mode: 'add' | 'replace';
-    showSlotSelector?: boolean;
-    targetMealPlanId?: string;
-  }>({
-    visible: false,
-    dateIso: todayIso,
-    dateLabel: '',
-    initialMealType: 'DINNER',
-    mode: 'add',
-    showSlotSelector: false,
-  });
 
   const [activeSheetPlan, setActiveSheetPlan] = useState<MealPlan | null>(null);
   const [isPlanMenuOpen, setIsPlanMenuOpen] = useState(false);
@@ -127,6 +111,10 @@ export const MealPlanDetailScreen: React.FC<MealPlanDetailScreenProps> = ({
   const createBatchMutation = useCreateMealPlansBatch();
   const updateMutation = useUpdateMealPlan();
   const deleteMutation = useDeleteMealPlan();
+
+  useEffect(() => {
+    setMealPickerSubmitting(createBatchMutation.isPending || updateMutation.isPending);
+  }, [createBatchMutation.isPending, updateMutation.isPending, setMealPickerSubmitting]);
 
   const recipesById = useMemo(() => {
     const map = new Map<string, MealPlanRecipeSummary>();
@@ -276,71 +264,34 @@ export const MealPlanDetailScreen: React.FC<MealPlanDetailScreenProps> = ({
     );
   };
 
-  const handleOpenAddForDay = (dateIso: string, dateLabel: string) => {
+  const handleOpenAddForDay = (dateIso: string, _dateLabel?: string) => {
     openMealTypeSheet((selection) => {
-      if (selection === 'ANY') {
-        const dayPlans = plansByDate.get(dateIso) || [];
-        const usedTypes = new Set(dayPlans.map((p) => p.mealType));
-        const nextSlot =
-          MEAL_SLOTS.find((slot) => !usedTypes.has(slot.type))?.type || 'DINNER';
+      const isAny = selection === 'ANY';
+      const dayPlans = plansByDate.get(dateIso) || [];
+      const usedTypes = new Set(dayPlans.map((p) => p.mealType));
+      const initialMealType = isAny
+        ? MEAL_SLOTS.find((slot) => !usedTypes.has(slot.type))?.type || 'DINNER'
+        : selection;
 
-        setPickerState({
-          visible: true,
-          dateIso,
-          dateLabel,
-          initialMealType: nextSlot,
-          mode: 'add',
-          showSlotSelector: true,
-        });
-        return;
-      }
-
-      setPickerState({
-        visible: true,
-        dateIso,
-        dateLabel,
-        initialMealType: selection,
+      openMealPicker({
+        initialMealType,
         mode: 'add',
-        showSlotSelector: false,
+        showSlotSelector: isAny,
+        onNavigateToCreateRecipe,
+        onSelectRecipes: (recipeIds, mealType) => {
+          createBatchMutation.mutate(
+            recipeIds.map((recipeId) => ({
+              date: dateIso,
+              mealType,
+              recipeId,
+            })),
+            {
+              onSuccess: () => closeMealPicker(),
+            }
+          );
+        },
       });
     });
-  };
-
-  const handleSelectRecipes = (recipeIds: string[], mealType: MealType) => {
-    if (recipeIds.length === 0) return;
-
-    if (pickerState.mode === 'replace' && pickerState.targetMealPlanId) {
-      updateMutation.mutate(
-        { id: pickerState.targetMealPlanId, data: { recipeId: recipeIds[0] } },
-        {
-          onSuccess: () =>
-            setPickerState((prev) => ({
-              ...prev,
-              visible: false,
-              showSlotSelector: false,
-              targetMealPlanId: undefined,
-            })),
-        }
-      );
-      return;
-    }
-
-    createBatchMutation.mutate(
-      recipeIds.map((recipeId) => ({
-        date: pickerState.dateIso,
-        mealType,
-        recipeId,
-      })),
-      {
-        onSuccess: () =>
-          setPickerState((prev) => ({
-            ...prev,
-            visible: false,
-            showSlotSelector: false,
-            targetMealPlanId: undefined,
-          })),
-      }
-    );
   };
 
   const handleDeletePlan = (plan: MealPlan) => {
@@ -633,26 +584,6 @@ export const MealPlanDetailScreen: React.FC<MealPlanDetailScreenProps> = ({
         </ScrollView>
       )}
 
-      {/* Recipe Picker Modal */}
-      <MealPickerModal
-        visible={pickerState.visible}
-        initialMealType={pickerState.initialMealType}
-        dateLabel={pickerState.dateLabel}
-        mode={pickerState.mode}
-        showSlotSelector={pickerState.showSlotSelector}
-        isSubmitting={createBatchMutation.isPending || updateMutation.isPending}
-        onClose={() =>
-          setPickerState((prev) => ({
-            ...prev,
-            visible: false,
-            showSlotSelector: false,
-            targetMealPlanId: undefined,
-          }))
-        }
-        onSelectRecipes={handleSelectRecipes}
-        onNavigateToCreateRecipe={onNavigateToCreateRecipe}
-      />
-
       {/* Meal Item Action Sheet */}
       <MealActionSheet
         mealPlan={activeSheetPlan}
@@ -660,15 +591,20 @@ export const MealPlanDetailScreen: React.FC<MealPlanDetailScreenProps> = ({
         onClose={() => setActiveSheetPlan(null)}
         onViewRecipe={onSelectRecipe}
         onChangeRecipe={(plan) => {
-          const d = parseIsoDate(normalizePlanDate(plan.date));
-          const label = `${MONTH_SHORT_FOR_LABEL(d)} ${d.getDate()}`;
-          setPickerState({
-            visible: true,
-            dateIso: normalizePlanDate(plan.date),
-            dateLabel: label,
+          openMealPicker({
             initialMealType: plan.mealType,
             mode: 'replace',
-            targetMealPlanId: plan.id,
+            showSlotSelector: false,
+            onNavigateToCreateRecipe,
+            onSelectRecipes: (recipeIds) => {
+              if (!recipeIds[0]) return;
+              updateMutation.mutate(
+                { id: plan.id, data: { recipeId: recipeIds[0] } },
+                {
+                  onSuccess: () => closeMealPicker(),
+                }
+              );
+            },
           });
         }}
         onMoveMealType={(plan, nextType) =>
@@ -738,11 +674,3 @@ export const MealPlanDetailScreen: React.FC<MealPlanDetailScreenProps> = ({
     </View>
   );
 };
-
-function MONTH_SHORT_FOR_LABEL(date: Date): string {
-  const months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-  ];
-  return months[date.getMonth()] || '';
-}

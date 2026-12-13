@@ -152,8 +152,8 @@ export const MealTypeOptionsSheet: React.FC = () => {
         rafRef.current = null;
         if (!isClosingRef.current) {
           progress.value = withTiming(1, {
-            duration: 210,
-            easing: Easing.out(Easing.cubic),
+            duration: 250,
+            easing: Easing.bezier(0.22, 1, 0.36, 1),
           });
         }
       });
@@ -185,8 +185,8 @@ export const MealTypeOptionsSheet: React.FC = () => {
       progress.value = withTiming(
         0,
         {
-          duration: 160,
-          easing: Easing.in(Easing.cubic),
+          duration: 180,
+          easing: Easing.bezier(0.32, 0, 0.67, 0),
         },
         (finished) => {
           if (finished) {
@@ -209,9 +209,8 @@ export const MealTypeOptionsSheet: React.FC = () => {
 
   const handleSelectOption = (selection: MealTypeSelection) => {
     const onSelect = mealTypeSheet.onSelect;
-    handleClose(() => {
-      onSelect?.(selection);
-    });
+    onSelect?.(selection);
+    handleClose();
   };
 
   const backdropStyle = useAnimatedStyle(() => ({

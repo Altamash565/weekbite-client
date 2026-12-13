@@ -1,11 +1,13 @@
-import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   FlatList,
   Image,
   Keyboard,
-  Modal,
+  Platform,
   RefreshControl,
+  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
@@ -15,21 +17,18 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Rect } from 'react-native-svg';
+import Animated, {
+  Easing,
+  cancelAnimation,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { ChefIllustration, Recipe, useMyRecipes } from '../../recipes';
 import { MEAL_SLOTS, MealType } from '../types/meals.types';
+import { useMealsStore } from '../store/meals.store';
 import { colors, fonts } from '../../../shared/theme/tokens';
-
-interface MealPickerModalProps {
-  visible: boolean;
-  initialMealType: MealType;
-  dateLabel?: string;
-  mode: 'add' | 'replace';
-  showSlotSelector?: boolean;
-  isSubmitting?: boolean;
-  onClose: () => void;
-  onSelectRecipes: (recipeIds: string[], mealType: MealType) => void;
-  onNavigateToCreateRecipe?: () => void;
-}
 
 function formatDuration(totalMinutes: number): string {
   if (totalMinutes >= 60) {
@@ -74,33 +73,121 @@ const ViewToggleIcon: React.FC<{ viewMode: 'grid' | 'list' }> = ({ viewMode }) =
   );
 };
 
-export const MealPickerModal: React.FC<MealPickerModalProps> = ({
-  visible,
-  initialMealType,
-  mode,
-  showSlotSelector = false,
-  isSubmitting = false,
-  onClose,
-  onSelectRecipes,
-  onNavigateToCreateRecipe,
-}) => {
+/**
+ * Full-screen Reanimated recipe picker overlay mounted at the root window level
+ * so transitions glide cleanly on the UI thread without native Android Dialog flicker.
+ */
+export const MealPickerModal: React.FC = () => {
   const insets = useSafeAreaInsets();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const cardWidth = Math.floor((windowWidth - 40 - 14) / 2);
 
-  const [activeMealType, setActiveMealType] = useState<MealType>(initialMealType);
+  const mealPicker = useMealsStore((s) => s.mealPicker);
+  const closeMealPicker = useMealsStore((s) => s.closeMealPicker);
+
+  const [isMounted, setIsMounted] = useState(false);
+  const [activeMealType, setActiveMealType] = useState<MealType>(mealPicker.initialMealType);
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
 
-  useEffect(() => {
-    if (visible) {
-      setActiveMealType(initialMealType);
+  const progress = useSharedValue(0);
+  const isClosingRef = useRef(false);
+  const rafRef = useRef<number | null>(null);
+
+  const finishClose = useCallback(
+    (afterClose?: () => void) => {
+      isClosingRef.current = false;
+      setIsMounted(false);
+      setSearch('');
       setSelectedIds([]);
+      closeMealPicker();
+      afterClose?.();
+    },
+    [closeMealPicker]
+  );
+
+  const animateOut = useCallback(
+    (afterClose?: () => void) => {
+      if (isClosingRef.current) return;
+      isClosingRef.current = true;
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      Keyboard.dismiss();
+
+      progress.value = withTiming(
+        0,
+        {
+          duration: 220,
+          easing: Easing.bezier(0.32, 0, 0.67, 0),
+        },
+        (finished) => {
+          if (finished) {
+            runOnJS(finishClose)(afterClose);
+          }
+        }
+      );
+    },
+    [finishClose, progress]
+  );
+
+  useEffect(() => {
+    if (mealPicker.visible) {
+      isClosingRef.current = false;
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      cancelAnimation(progress);
+      progress.value = 0;
+      setActiveMealType(mealPicker.initialMealType);
+      setSelectedIds([]);
+      setSearch('');
+      setIsMounted(true);
+
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        if (!isClosingRef.current) {
+          progress.value = withTiming(1, {
+            duration: 290,
+            easing: Easing.bezier(0.22, 1, 0.36, 1),
+          });
+        }
+      });
+    } else if (isMounted && !isClosingRef.current) {
+      animateOut();
     }
-  }, [visible, initialMealType]);
+
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, [mealPicker.visible, mealPicker.initialMealType, isMounted, animateOut, progress]);
+
+  const handleClose = useCallback(
+    (afterClose?: () => void) => {
+      if (!isMounted || mealPicker.isSubmitting) return;
+      animateOut(afterClose);
+    },
+    [animateOut, isMounted, mealPicker.isSubmitting]
+  );
+
+  useEffect(() => {
+    if (!isMounted) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!mealPicker.isSubmitting) {
+        handleClose();
+      }
+      return true;
+    });
+    return () => sub.remove();
+  }, [isMounted, mealPicker.isSubmitting, handleClose]);
 
   const { data: myRecipes = [], isLoading, refetch, isRefetching, error } = useMyRecipes();
 
@@ -118,10 +205,10 @@ export const MealPickerModal: React.FC<MealPickerModalProps> = ({
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
   const toggleRecipeSelection = (recipeId: string) => {
-    if (isSubmitting) return;
+    if (mealPicker.isSubmitting) return;
     Keyboard.dismiss();
 
-    if (mode === 'replace') {
+    if (mealPicker.mode === 'replace') {
       setSelectedIds((prev) => (prev[0] === recipeId ? [] : [recipeId]));
       return;
     }
@@ -132,24 +219,30 @@ export const MealPickerModal: React.FC<MealPickerModalProps> = ({
   };
 
   const handleConfirm = () => {
-    if (selectedIds.length === 0 || isSubmitting) return;
+    if (selectedIds.length === 0 || mealPicker.isSubmitting) return;
     Keyboard.dismiss();
-    onSelectRecipes(selectedIds, activeMealType);
+    mealPicker.onSelectRecipes?.(selectedIds, activeMealType);
   };
 
-  const handleClose = () => {
-    if (isSubmitting) return;
-    setSearch('');
-    setSelectedIds([]);
-    onClose();
-  };
+  const backdropStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+  }));
 
+  const containerStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: (1 - progress.value) * windowHeight }],
+    borderTopLeftRadius: (1 - progress.value) * 24,
+    borderTopRightRadius: (1 - progress.value) * 24,
+  }));
+
+  if (!isMounted) return null;
+
+  const isSubmitting = mealPicker.isSubmitting;
   const countLabel =
     filteredRecipes.length === 1 ? '1 recipe' : `${filteredRecipes.length} recipes`;
 
   const selectedCount = selectedIds.length;
   const ctaLabel =
-    mode === 'replace'
+    mealPicker.mode === 'replace'
       ? 'Save recipe'
       : `Add ${selectedCount} ${selectedCount === 1 ? 'recipe' : 'recipes'}`;
   const canSubmit = selectedCount > 0 && !isSubmitting;
@@ -164,11 +257,13 @@ export const MealPickerModal: React.FC<MealPickerModalProps> = ({
         disabled={isSubmitting}
         onPress={() => toggleRecipeSelection(recipe.id)}
         style={{ width: cardWidth }}
-        className="mb-5"
+        className="mb-4"
       >
         <View
           style={{ width: cardWidth, height: cardWidth }}
-          className="rounded-2xl overflow-hidden bg-surface-low border border-border/50 relative"
+          className={`rounded-2xl overflow-hidden bg-[#F3F5F0] relative ${
+            isSelected ? 'border-2 border-primary' : 'border border-border/60'
+          }`}
         >
           {recipe.image && !failedImages.has(recipe.id) ? (
             <Image
@@ -179,25 +274,31 @@ export const MealPickerModal: React.FC<MealPickerModalProps> = ({
             />
           ) : (
             <View className="w-full h-full items-center justify-center">
-              <Ionicons name="restaurant-outline" size={28} color={colors.textSecondary} />
+              <View className="w-12 h-12 rounded-full bg-surface/85 border border-border/40 items-center justify-center">
+                <Ionicons
+                  name="restaurant-outline"
+                  size={22}
+                  color={colors.textSecondary}
+                />
+              </View>
             </View>
           )}
 
           {/* Top-left selection checkbox */}
           <View
-            className={`absolute top-2.5 left-2.5 w-6 h-6 rounded-[6px] items-center justify-center border ${
+            className={`absolute top-2.5 left-2.5 w-6 h-6 rounded-[7px] items-center justify-center border ${
               isSelected
                 ? 'bg-primary border-primary'
-                : 'bg-surface border-border/70'
+                : 'bg-surface/95 border-[#CFD6CC]'
             }`}
           >
-            {isSelected && <Ionicons name="checkmark" size={15} color={colors.onPrimary} />}
+            {isSelected && <Ionicons name="checkmark" size={14} color={colors.onPrimary} />}
           </View>
 
           {/* Bottom-right duration pill */}
           {totalTime > 0 && (
-            <View className="absolute bottom-2.5 right-2.5 bg-surface rounded-full px-2.5 py-1 flex-row items-center">
-              <Ionicons name="time-outline" size={12} color={colors.textPrimary} />
+            <View className="absolute bottom-2.5 right-2.5 bg-surface/95 border border-border/50 rounded-full px-2.5 py-1 flex-row items-center">
+              <Ionicons name="time-outline" size={11} color={colors.textPrimary} />
               <Text
                 style={{ fontFamily: fonts.semiBold }}
                 className="text-[11px] text-text-primary ml-1"
@@ -209,8 +310,8 @@ export const MealPickerModal: React.FC<MealPickerModalProps> = ({
         </View>
 
         <Text
-          style={{ fontFamily: fonts.bold }}
-          className="text-[15px] text-text-primary mt-2 leading-5"
+          style={{ fontFamily: fonts.semiBold }}
+          className="text-[14.5px] text-text-primary mt-2 leading-5 px-0.5"
           numberOfLines={2}
         >
           {recipe.title}
@@ -228,9 +329,13 @@ export const MealPickerModal: React.FC<MealPickerModalProps> = ({
         activeOpacity={0.82}
         disabled={isSubmitting}
         onPress={() => toggleRecipeSelection(recipe.id)}
-        className="flex-row items-center py-2.5 mb-2"
+        className="flex-row items-center py-3 border-b border-border/40"
       >
-        <View className="w-16 h-16 rounded-xl overflow-hidden bg-surface-low border border-border/50 mr-3.5 items-center justify-center">
+        <View
+          className={`w-14 h-14 rounded-xl overflow-hidden bg-[#F3F5F0] mr-3.5 items-center justify-center ${
+            isSelected ? 'border-2 border-primary' : 'border border-border/60'
+          }`}
+        >
           {recipe.image && !failedImages.has(recipe.id) ? (
             <Image
               source={{ uri: recipe.image }}
@@ -239,14 +344,14 @@ export const MealPickerModal: React.FC<MealPickerModalProps> = ({
               onError={() => setFailedImages((prev) => new Set(prev).add(recipe.id))}
             />
           ) : (
-            <Ionicons name="restaurant-outline" size={20} color={colors.textSecondary} />
+            <Ionicons name="restaurant-outline" size={19} color={colors.textSecondary} />
           )}
         </View>
 
         <View className="flex-1 pr-3">
           <Text
-            style={{ fontFamily: fonts.bold }}
-            className="text-[15px] text-text-primary"
+            style={{ fontFamily: fonts.semiBold }}
+            className="text-[15px] text-text-primary leading-5"
             numberOfLines={2}
           >
             {recipe.title}
@@ -265,51 +370,62 @@ export const MealPickerModal: React.FC<MealPickerModalProps> = ({
         </View>
 
         <View
-          className={`w-6 h-6 rounded-[6px] items-center justify-center border ${
+          className={`w-6 h-6 rounded-[7px] items-center justify-center border ${
             isSelected
               ? 'bg-primary border-primary'
-              : 'bg-surface border-border'
+              : 'bg-surface border-[#CFD6CC]'
           }`}
         >
-          {isSelected && <Ionicons name="checkmark" size={15} color={colors.onPrimary} />}
+          {isSelected && <Ionicons name="checkmark" size={14} color={colors.onPrimary} />}
         </View>
       </TouchableOpacity>
     );
   };
 
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={handleClose}
-    >
-      <View className="flex-1 bg-surface" style={{ paddingTop: insets.top }}>
+    <View style={[StyleSheet.absoluteFill, { zIndex: 85 }]}>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          StyleSheet.absoluteFill,
+          backdropStyle,
+          { backgroundColor: 'rgba(15, 23, 42, 0.22)' },
+        ]}
+      />
+
+      <Animated.View
+        style={[
+          StyleSheet.absoluteFill,
+          containerStyle,
+          { paddingTop: Math.max(insets.top + 8, 16) },
+        ]}
+        className="bg-surface overflow-hidden"
+      >
         {/* Minimal Header */}
-        <View className="px-5 pt-3.5 pb-3 flex-row items-center justify-between">
+        <View className="px-5 pt-2 pb-3 flex-row items-center justify-between">
           <Text
             style={{ fontFamily: fonts.bold }}
-            className="text-[20px] text-text-primary tracking-tight flex-1 pr-3"
+            className="text-[19px] text-text-primary tracking-tight flex-1 pr-3"
             numberOfLines={1}
           >
-            {mode === 'replace' ? 'Change recipe' : 'Add recipes to meal plan'}
+            {mealPicker.mode === 'replace' ? 'Change recipe' : 'Add recipes to meal plan'}
           </Text>
 
           <TouchableOpacity
             activeOpacity={0.7}
-            onPress={handleClose}
+            onPress={() => handleClose()}
             disabled={isSubmitting}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             accessibilityLabel="Close recipe picker"
-            className="w-9 h-9 items-center justify-center -mr-1.5"
+            className="w-9 h-9 rounded-full bg-surface-low items-center justify-center"
           >
-            <Ionicons name="close" size={22} color={colors.textPrimary} />
+            <Ionicons name="close" size={19} color={colors.textPrimary} />
           </TouchableOpacity>
         </View>
 
         {/* Search Input */}
         <View className="px-5 pb-3">
-          <View className="flex-row items-center bg-surface rounded-xl border border-border px-3.5 h-[46px]">
+          <View className="flex-row items-center bg-surface-low/65 rounded-2xl border border-border/80 px-3.5 h-[46px]">
             <Ionicons name="search-outline" size={18} color={colors.textSecondary} />
             <TextInput
               value={search}
@@ -334,10 +450,10 @@ export const MealPickerModal: React.FC<MealPickerModalProps> = ({
         </View>
 
         {/* Count & View Mode Row */}
-        <View className="px-5 pb-3.5 flex-row items-center justify-between">
+        <View className="px-5 pb-3 flex-row items-center justify-between">
           <Text
             style={{ fontFamily: fonts.medium }}
-            className="text-[13.5px] text-text-secondary"
+            className="text-[13px] text-text-secondary"
           >
             {countLabel}
           </Text>
@@ -349,14 +465,14 @@ export const MealPickerModal: React.FC<MealPickerModalProps> = ({
             accessibilityLabel={
               viewMode === 'grid' ? 'Switch to list layout' : 'Switch to grid layout'
             }
-            className="w-10 h-9 rounded-xl border border-border bg-surface items-center justify-center"
+            className="w-9 h-9 rounded-xl border border-border/80 bg-surface items-center justify-center"
           >
             <ViewToggleIcon viewMode={viewMode} />
           </TouchableOpacity>
         </View>
 
         {/* Optional compact slot selector only when "Any" was chosen */}
-        {mode === 'add' && showSlotSelector && (
+        {mealPicker.mode === 'add' && mealPicker.showSlotSelector && (
           <View className="px-5 pb-3 flex-row gap-2">
             {MEAL_SLOTS.map((slot) => {
               const isSelected = activeMealType === slot.type;
@@ -398,7 +514,7 @@ export const MealPickerModal: React.FC<MealPickerModalProps> = ({
             </Text>
           </View>
         ) : error ? (
-          <View className="px-5 pt-6">
+          <View className="px-5 pt-6 flex-1">
             <View className="py-12 items-center justify-center bg-surface-low rounded-2xl border border-border p-6">
               <Ionicons name="alert-circle-outline" size={32} color={colors.error} />
               <Text
@@ -434,6 +550,9 @@ export const MealPickerModal: React.FC<MealPickerModalProps> = ({
             numColumns={viewMode === 'grid' ? 2 : 1}
             columnWrapperStyle={viewMode === 'grid' ? { gap: 14 } : undefined}
             renderItem={viewMode === 'grid' ? renderGridItem : renderListItem}
+            initialNumToRender={8}
+            windowSize={5}
+            removeClippedSubviews={Platform.OS === 'android'}
             contentContainerStyle={{
               paddingHorizontal: 20,
               paddingTop: 2,
@@ -469,12 +588,14 @@ export const MealPickerModal: React.FC<MealPickerModalProps> = ({
                     ? 'Try another search term.'
                     : 'Create your first recipe to start planning weekly meals.'}
                 </Text>
-                {onNavigateToCreateRecipe && !search && (
+                {mealPicker.onNavigateToCreateRecipe && !search && (
                   <TouchableOpacity
                     activeOpacity={0.8}
                     onPress={() => {
-                      handleClose();
-                      onNavigateToCreateRecipe();
+                      const navigateFn = mealPicker.onNavigateToCreateRecipe;
+                      handleClose(() => {
+                        navigateFn?.();
+                      });
                     }}
                     className="h-[48px] px-5 rounded-xl bg-primary items-center justify-center"
                   >
@@ -493,29 +614,34 @@ export const MealPickerModal: React.FC<MealPickerModalProps> = ({
 
         {/* Bottom Confirm CTA */}
         <View
-          style={{ paddingBottom: Math.max(insets.bottom + 12, 20) }}
-          className="px-5 pt-3 bg-surface border-t border-border/50"
+          style={{ paddingBottom: Math.max(insets.bottom + 14, 22) }}
+          className="px-5 pt-3.5 bg-surface border-t border-border/40"
         >
           <TouchableOpacity
             activeOpacity={0.85}
             disabled={!canSubmit}
             onPress={handleConfirm}
-            style={{ opacity: canSubmit ? 1 : 0.48 }}
-            className="h-[50px] rounded-xl bg-primary items-center justify-center"
+            style={{
+              backgroundColor: canSubmit ? colors.primary : '#E8EDE6',
+            }}
+            className="h-[52px] rounded-2xl items-center justify-center"
           >
             {isSubmitting ? (
               <ActivityIndicator size="small" color={colors.onPrimary} />
             ) : (
               <Text
-                style={{ fontFamily: fonts.bold }}
-                className="text-[15px] text-on-primary"
+                style={{
+                  fontFamily: fonts.bold,
+                  color: canSubmit ? colors.onPrimary : '#7E887E',
+                }}
+                className="text-[15px]"
               >
                 {ctaLabel}
               </Text>
             )}
           </TouchableOpacity>
         </View>
-      </View>
-    </Modal>
+      </Animated.View>
+    </View>
   );
 };

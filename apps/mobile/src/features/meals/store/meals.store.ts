@@ -22,11 +22,22 @@ export interface MealTypeSheetConfig {
   onSelect: ((selection: MealTypeSelection) => void) | null;
 }
 
+export interface MealPickerConfig {
+  visible: boolean;
+  initialMealType: MealType;
+  mode: 'add' | 'replace';
+  showSlotSelector: boolean;
+  isSubmitting: boolean;
+  onSelectRecipes: ((recipeIds: string[], mealType: MealType) => void) | null;
+  onNavigateToCreateRecipe: (() => void) | null;
+}
+
 interface MealsUiState {
   sortOrder: MealPlanSortOrder;
   customPlans: Record<string, CustomMealPlanWeek>;
   modal: MealPlanModalConfig;
   mealTypeSheet: MealTypeSheetConfig;
+  mealPicker: MealPickerConfig;
   toggleSortOrder: () => void;
   upsertPlanMeta: (weekStartIso: string, title: string) => void;
   renamePlanMeta: (weekStartIso: string, title: string) => void;
@@ -39,6 +50,15 @@ interface MealsUiState {
   closePlanModal: () => void;
   openMealTypeSheet: (onSelect: (selection: MealTypeSelection) => void) => void;
   closeMealTypeSheet: () => void;
+  openMealPicker: (config: {
+    initialMealType: MealType;
+    mode: 'add' | 'replace';
+    showSlotSelector?: boolean;
+    onSelectRecipes: (recipeIds: string[], mealType: MealType) => void;
+    onNavigateToCreateRecipe?: () => void;
+  }) => void;
+  setMealPickerSubmitting: (isSubmitting: boolean) => void;
+  closeMealPicker: () => void;
 }
 
 export const useMealsStore = create<MealsUiState>((set) => ({
@@ -53,6 +73,15 @@ export const useMealsStore = create<MealsUiState>((set) => ({
   mealTypeSheet: {
     visible: false,
     onSelect: null,
+  },
+  mealPicker: {
+    visible: false,
+    initialMealType: 'DINNER',
+    mode: 'add',
+    showSlotSelector: false,
+    isSubmitting: false,
+    onSelectRecipes: null,
+    onNavigateToCreateRecipe: null,
   },
   toggleSortOrder: () =>
     set((state) => ({
@@ -117,4 +146,39 @@ export const useMealsStore = create<MealsUiState>((set) => ({
         onSelect: null,
       },
     }),
+  openMealPicker: ({
+    initialMealType,
+    mode,
+    showSlotSelector = false,
+    onSelectRecipes,
+    onNavigateToCreateRecipe,
+  }) =>
+    set({
+      mealPicker: {
+        visible: true,
+        initialMealType,
+        mode,
+        showSlotSelector,
+        isSubmitting: false,
+        onSelectRecipes,
+        onNavigateToCreateRecipe: onNavigateToCreateRecipe ?? null,
+      },
+    }),
+  setMealPickerSubmitting: (isSubmitting) =>
+    set((state) => ({
+      mealPicker: {
+        ...state.mealPicker,
+        isSubmitting,
+      },
+    })),
+  closeMealPicker: () =>
+    set((state) => ({
+      mealPicker: {
+        ...state.mealPicker,
+        visible: false,
+        isSubmitting: false,
+        onSelectRecipes: null,
+        onNavigateToCreateRecipe: null,
+      },
+    })),
 }));
