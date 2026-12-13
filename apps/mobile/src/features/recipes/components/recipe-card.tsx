@@ -1,36 +1,46 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Image, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Recipe } from '../types/recipes.types';
-import { colors } from '../../../shared/theme/tokens';
+import { colors, fonts } from '../../../shared/theme/tokens';
 
 interface RecipeCardProps {
   recipe: Recipe;
-  isFavorited?: boolean;
   layout?: 'grid' | 'list';
+  cardWidth?: number;
   onPress: () => void;
-  onToggleFavorite: (recipeId: string) => void;
+}
+
+function formatDuration(totalMinutes: number): string {
+  if (totalMinutes >= 60) {
+    const hours = Math.floor(totalMinutes / 60);
+    const mins = totalMinutes % 60;
+    return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  }
+  return `${totalMinutes}m`;
 }
 
 export const RecipeCard: React.FC<RecipeCardProps> = ({
   recipe,
-  isFavorited = false,
   layout = 'grid',
+  cardWidth,
   onPress,
-  onToggleFavorite,
 }) => {
-  const [imageError, setImageError] = React.useState(false);
-  const totalTime = recipe.prepTime + recipe.cookTime;
+  const [imageError, setImageError] = useState(false);
+  const totalTime = (recipe.prepTime || 0) + (recipe.cookTime || 0);
 
   if (layout === 'grid') {
     return (
       <TouchableOpacity
         activeOpacity={0.85}
         onPress={onPress}
-        className="bg-surface rounded-2xl border border-border overflow-hidden mb-3.5 flex-1 mx-1.5"
+        style={cardWidth ? { width: cardWidth } : undefined}
+        className="mb-4"
       >
-        {/* Thumbnail with floating badge overlays */}
-        <View className="relative w-full h-36 bg-[#F1F5F9] items-center justify-center">
+        <View
+          style={cardWidth ? { width: cardWidth, height: cardWidth } : undefined}
+          className="aspect-square rounded-2xl overflow-hidden bg-[#F3F5F0] border border-border/50 relative"
+        >
           {recipe.image && !imageError ? (
             <Image
               source={{ uri: recipe.image }}
@@ -39,69 +49,44 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
               onError={() => setImageError(true)}
             />
           ) : (
-            <View className="w-full h-full bg-[#F1F5F9] items-center justify-center">
-              <Ionicons name="restaurant-outline" size={26} color="#94A3B8" />
+            <View className="w-full h-full items-center justify-center">
+              <View className="w-12 h-12 rounded-full bg-surface/85 border border-border/40 items-center justify-center">
+                <Ionicons name="restaurant-outline" size={22} color={colors.textSecondary} />
+              </View>
             </View>
           )}
 
-          {/* Time Badge (Top Left Floating) */}
           {totalTime > 0 && (
-            <View className="absolute top-2.5 left-2.5 bg-black/50 px-2 py-0.5 rounded-full flex-row items-center">
-              <Ionicons name="time-outline" size={11} color="#FFFFFF" />
-              <Text className="text-[10px] font-semibold text-white ml-1">
-                {totalTime}m
+            <View className="absolute bottom-2.5 right-2.5 bg-surface/95 border border-border/40 rounded-full px-2.5 py-1 flex-row items-center">
+              <Ionicons name="time-outline" size={11} color={colors.textPrimary} />
+              <Text
+                style={{ fontFamily: fonts.semiBold }}
+                className="text-[11px] text-text-primary ml-1"
+              >
+                {formatDuration(totalTime)}
               </Text>
             </View>
           )}
-
-          {/* Favorite Heart Button (Top Right Floating) */}
-          <TouchableOpacity
-            activeOpacity={0.7}
-            onPress={() => onToggleFavorite(recipe.id)}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            className="absolute top-2.5 right-2.5 w-7 h-7 rounded-full bg-white/90 items-center justify-center"
-          >
-            <Ionicons
-              name={isFavorited ? 'heart' : 'heart-outline'}
-              size={15}
-              color={isFavorited ? colors.error || '#D64545' : colors.textPrimary}
-            />
-          </TouchableOpacity>
         </View>
 
-        {/* Content */}
-        <View className="p-3">
-          <Text className="text-[10px] font-bold text-primary-dark uppercase tracking-wider mb-1">
-            {recipe.category}
-          </Text>
-
-          <Text
-            className="font-bold text-sm text-text-primary leading-snug mb-1"
-            numberOfLines={2}
-          >
-            {recipe.title}
-          </Text>
-
-          <Text className="font-regular text-[11px] text-text-secondary">
-            {recipe.servings} {recipe.servings === 1 ? 'serv' : 'servs'}
-            {recipe.ingredients && recipe.ingredients.length > 0
-              ? ` • ${recipe.ingredients.length} ingr`
-              : ''}
-          </Text>
-        </View>
+        <Text
+          style={{ fontFamily: fonts.bold }}
+          className="text-[14.5px] text-text-primary mt-2 leading-5 px-0.5"
+          numberOfLines={2}
+        >
+          {recipe.title}
+        </Text>
       </TouchableOpacity>
     );
   }
 
-  // List layout
   return (
     <TouchableOpacity
-      activeOpacity={0.85}
+      activeOpacity={0.82}
       onPress={onPress}
-      className="bg-surface rounded-2xl border border-border p-3.5 mb-3 flex-row items-center"
+      className="flex-row items-center py-3 border-b border-border/40"
     >
-      {/* Thumbnail */}
-      <View className="w-20 h-20 rounded-xl overflow-hidden bg-[#F1F5F9] mr-3 relative items-center justify-center border border-neutral-200/50">
+      <View className="w-16 h-16 rounded-xl overflow-hidden bg-[#F3F5F0] border border-border/50 mr-3.5 items-center justify-center">
         {recipe.image && !imageError ? (
           <Image
             source={{ uri: recipe.image }}
@@ -110,48 +95,31 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
             onError={() => setImageError(true)}
           />
         ) : (
-          <Ionicons name="restaurant-outline" size={22} color="#94A3B8" />
+          <Ionicons name="restaurant-outline" size={20} color={colors.textSecondary} />
         )}
       </View>
 
-      {/* Details */}
       <View className="flex-1 pr-2">
-        <View className="flex-row items-center mb-1">
-          <View className="bg-primary-tint px-2 py-0.5 rounded mr-2">
-            <Text className="font-semibold text-[9px] text-primary-dark uppercase tracking-wider">
-              {recipe.category}
-            </Text>
-          </View>
-          <Text className="font-medium text-xs text-text-secondary">
-            {totalTime} mins
-          </Text>
-        </View>
-
-        <Text className="font-bold text-base text-text-primary mb-1" numberOfLines={1}>
+        <Text
+          style={{ fontFamily: fonts.bold }}
+          className="text-[15px] text-text-primary leading-5"
+          numberOfLines={2}
+        >
           {recipe.title}
         </Text>
 
-        <Text className="font-regular text-xs text-text-secondary" numberOfLines={1}>
-          {recipe.servings} servings
-          {recipe.ingredients && recipe.ingredients.length > 0
-            ? ` • ${recipe.ingredients.length} ingredients`
-            : ''}
-        </Text>
+        {totalTime > 0 && (
+          <View className="flex-row items-center mt-1">
+            <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
+            <Text
+              style={{ fontFamily: fonts.medium }}
+              className="text-xs text-text-secondary ml-1"
+            >
+              {formatDuration(totalTime)}
+            </Text>
+          </View>
+        )}
       </View>
-
-      {/* Heart */}
-      <TouchableOpacity
-        activeOpacity={0.7}
-        onPress={() => onToggleFavorite(recipe.id)}
-        hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        className="w-9 h-9 rounded-full bg-background border border-border items-center justify-center"
-      >
-        <Ionicons
-          name={isFavorited ? 'heart' : 'heart-outline'}
-          size={17}
-          color={isFavorited ? colors.error || '#D64545' : colors.textSecondary}
-        />
-      </TouchableOpacity>
     </TouchableOpacity>
   );
 };

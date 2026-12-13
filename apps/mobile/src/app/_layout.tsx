@@ -16,6 +16,7 @@ import {
 } from '@expo-google-fonts/plus-jakarta-sans';
 import { colors } from '../shared/theme/tokens';
 import { ToastContainer } from '../shared/components/toast-container';
+import { BlurredActionSheetHost } from '../shared/components/blurred-action-sheet';
 import { BlurTargetProvider } from '../shared/services/blur-target';
 import { useCurrentUser } from '../features/auth';
 import { CreateMealPlanModal, MealPickerModal, MealTypeOptionsSheet } from '../features/meals';
@@ -94,6 +95,7 @@ export function RootLayout() {
               </BlurTargetView>
               <CreateMealPlanModal />
               <MealTypeOptionsSheet />
+              <BlurredActionSheetHost />
               <MealPickerModal />
               <ToastContainer />
             </View>

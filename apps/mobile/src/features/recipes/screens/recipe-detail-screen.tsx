@@ -1,13 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  BackHandler,
   Image,
   Platform,
-  Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -15,22 +12,11 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
-import Animated, {
-  Easing,
-  FadeIn,
-  FadeInDown,
-  FadeOut,
-  FadeOutDown,
-  runOnJS,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
 import { useDeleteRecipe, useFavorites, useRecipeDetail, useToggleFavorite } from '../hooks/useRecipes';
 import { useCurrentUser } from '../../auth';
 import { fonts } from '../../../shared/theme/tokens';
 import { toast } from '../../../shared/services/toast';
+import { openActionSheet } from '../../../shared/services/action-sheet';
 import { EditRecipeModal } from '../components/edit-recipe-modal';
 
 interface RecipeDetailScreenProps {
@@ -49,71 +35,6 @@ const formatDuration = (minutes: number): string => {
   const hours = Math.floor(minutes / 60);
   const remainingMins = minutes % 60;
   return remainingMins > 0 ? `${hours}h ${remainingMins}m` : `${hours}h`;
-};
-
-/**
- * Bold Bookmark Vector Icon matching the visual stroke weight of FontAwesome6 pen-to-square.
- * When not favorited, applies synthetic multi-directional vector offsets to match the bold
- * outline styling seen in Bluesky action sheet icons.
- */
-const BoldBookmarkIcon: React.FC<{
-  size: number;
-  color: string;
-  isFavorited: boolean;
-}> = ({ size, color, isFavorited }) => {
-  if (isFavorited) {
-    return (
-      <FontAwesome6
-        name="bookmark"
-        size={size}
-        color="#16A34A"
-        solid
-      />
-    );
-  }
-
-  return (
-    <View className="items-center justify-center">
-      {/* 4-way synthetic bolding offsets for crisp, bold vector stroke */}
-      <FontAwesome6
-        name="bookmark"
-        size={size}
-        color={color}
-        style={{
-          position: 'absolute',
-          transform: [{ translateX: -0.4 }, { translateY: 0 }],
-        }}
-      />
-      <FontAwesome6
-        name="bookmark"
-        size={size}
-        color={color}
-        style={{
-          position: 'absolute',
-          transform: [{ translateX: 0.4 }, { translateY: 0 }],
-        }}
-      />
-      <FontAwesome6
-        name="bookmark"
-        size={size}
-        color={color}
-        style={{
-          position: 'absolute',
-          transform: [{ translateX: 0 }, { translateY: -0.4 }],
-        }}
-      />
-      <FontAwesome6
-        name="bookmark"
-        size={size}
-        color={color}
-        style={{
-          position: 'absolute',
-          transform: [{ translateX: 0 }, { translateY: 0.4 }],
-        }}
-      />
-      <FontAwesome6 name="bookmark" size={size} color={color} />
-    </View>
-  );
 };
 
 export const RecipeDetailScreen: React.FC<RecipeDetailScreenProps> = ({
@@ -183,56 +104,62 @@ export const RecipeDetailScreen: React.FC<RecipeDetailScreenProps> = ({
     toggleFavoriteMutation.mutate({ recipeId, isFavorited });
   };
 
-  // Controlled bottom sheet state & animations
-  const [isSheetMounted, setIsSheetMounted] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
 
-  const sheetProgress = useSharedValue(0);
-
-  const openActionSheet = () => {
-    setIsSheetMounted(true);
-    sheetProgress.value = withTiming(1, {
-      duration: 240,
-      easing: Easing.out(Easing.cubic),
+  const handleOpenRecipeMenu = () => {
+    openActionSheet({
+      sections: [
+        {
+          type: 'rows',
+          rows: [
+            {
+              id: 'favourite',
+              label: isFavorited ? 'Remove from Favourites' : 'Add to Favourites',
+              icon: isFavorited ? 'bookmark' : 'bookmark-outline',
+              iconColor: isFavorited ? '#16A34A' : undefined,
+              onPress: handleToggleFavorite,
+            },
+            {
+              id: 'edit',
+              label: 'Edit Recipe',
+              icon: 'create-outline',
+              onPress: () => {
+                if (!isOwner) {
+                  toast.warning(
+                    'Permission Denied',
+                    'You can only edit recipes that you created.'
+                  );
+                  return;
+                }
+                setIsEditModalOpen(true);
+              },
+            },
+          ],
+        },
+        {
+          type: 'rows',
+          rows: [
+            {
+              id: 'delete',
+              label: 'Delete Recipe',
+              icon: 'trash-outline',
+              destructive: true,
+              onPress: () => {
+                if (!isOwner) {
+                  toast.warning(
+                    'Permission Denied',
+                    'You can only delete recipes that you created.'
+                  );
+                  return;
+                }
+                handleDelete();
+              },
+            },
+          ],
+        },
+      ],
     });
   };
-
-  const closeActionSheet = (callback?: () => void) => {
-    sheetProgress.value = withTiming(
-      0,
-      {
-        duration: 200,
-        easing: Easing.in(Easing.cubic),
-      },
-      (finished) => {
-        if (finished) {
-          runOnJS(setIsSheetMounted)(false);
-          if (callback) {
-            runOnJS(callback)();
-          }
-        }
-      }
-    );
-  };
-
-  const backdropAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: sheetProgress.value,
-  }));
-
-  const sheetAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: (1 - sheetProgress.value) * 380 }],
-  }));
-
-  // Hardware Back Button (Android) — intercept only while action sheet is open
-  useEffect(() => {
-    if (!isSheetMounted) return;
-    const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {
-      closeActionSheet();
-      return true;
-    });
-
-    return () => backHandler.remove();
-  }, [isSheetMounted]);
 
   // Parse multi-step instructions into clean numbered lines
   const steps = useMemo(() => {
@@ -276,7 +203,7 @@ export const RecipeDetailScreen: React.FC<RecipeDetailScreenProps> = ({
         {/* Three Dot Action Button */}
         <TouchableOpacity
           activeOpacity={0.7}
-          onPress={openActionSheet}
+          onPress={handleOpenRecipeMenu}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           className="w-10 h-10 rounded-[10px] bg-neutral-100 border border-neutral-200/80 items-center justify-center"
         >
@@ -322,7 +249,6 @@ export const RecipeDetailScreen: React.FC<RecipeDetailScreenProps> = ({
       ) : (
         <ScrollView
           className="flex-1"
-          scrollEnabled={!isSheetMounted}
           contentContainerStyle={{
             paddingBottom: Math.max(insets.bottom + 28, 40),
           }}
@@ -335,7 +261,6 @@ export const RecipeDetailScreen: React.FC<RecipeDetailScreenProps> = ({
                 source={{ uri: recipe.image! }}
                 className="w-full h-full"
                 resizeMode="cover"
-                blurRadius={isSheetMounted ? 30 : 0}
               />
             </View>
           )}
@@ -646,124 +571,6 @@ export const RecipeDetailScreen: React.FC<RecipeDetailScreenProps> = ({
         </ScrollView>
       )}
       </View>
-
-      {/* Three-Dot Actions Modal Sheet */}
-      {isSheetMounted && (
-        <View style={StyleSheet.absoluteFill} className="z-50 justify-end">
-          {/* Classic Dimmed Backdrop */}
-          <Animated.View
-            style={[
-              StyleSheet.absoluteFill,
-              backdropAnimatedStyle,
-              { backgroundColor: 'rgba(0, 0, 0, 0.45)' },
-            ]}
-          >
-            <Pressable
-              style={StyleSheet.absoluteFill}
-              onPress={() => closeActionSheet()}
-            />
-          </Animated.View>
-
-          {/* Modal Sheet Container with Smooth Slide-Up Animation */}
-          <Animated.View
-            style={[
-              sheetAnimatedStyle,
-              { paddingBottom: Math.max(insets.bottom + 8, 24) },
-            ]}
-            className="bg-white rounded-t-[28px] px-4 pt-2.5 shadow-2xl"
-          >
-            {/* Minimal Drag Indicator */}
-            <View className="w-10 h-1 rounded-full bg-neutral-300 self-center mb-3 mt-0.5" />
-
-            {/* Action Group 1 */}
-            <View className="bg-[#F1F5F9] rounded-[22px] overflow-hidden mb-2.5">
-              {/* 1. Favourite Option */}
-              <TouchableOpacity
-                activeOpacity={0.7}
-                onPress={() => closeActionSheet(() => handleToggleFavorite())}
-                className="flex-row items-center justify-between px-4 py-4 active:bg-neutral-200/50"
-              >
-                <Text
-                  style={{ fontFamily: fonts.bold }}
-                  className="text-[16px] font-bold text-neutral-900"
-                >
-                  {isFavorited ? 'Remove from Favourites' : 'Add to Favourites'}
-                </Text>
-                <View className="w-6 h-6 items-center justify-center">
-                  <FontAwesome6
-                    name="bookmark"
-                    size={19}
-                    color={isFavorited ? '#16A34A' : '#0F172A'}
-                    solid={isFavorited}
-                  />
-                </View>
-              </TouchableOpacity>
-
-              {/* Subtle Hairline Divider */}
-              <View className="h-[1px] bg-neutral-200/60 mx-4" />
-
-              {/* 2. Edit Option */}
-              <TouchableOpacity
-                activeOpacity={0.7}
-                onPress={() =>
-                  closeActionSheet(() => {
-                    if (!isOwner) {
-                      toast.warning(
-                        'Permission Denied',
-                        'You can only delete recipes that you created.'
-                      );
-                      return;
-                    }
-                    setIsEditModalOpen(true);
-                  })
-                }
-                className="flex-row items-center justify-between px-4 py-4 active:bg-neutral-200/50"
-              >
-                <Text
-                  style={{ fontFamily: fonts.bold }}
-                  className="text-[16px] font-bold text-neutral-900"
-                >
-                  Edit Recipe
-                </Text>
-                <View className="w-6 h-6 items-end justify-center">
-                  <FontAwesome6 name="pen-to-square" size={19} color="#0F172A" />
-                </View>
-              </TouchableOpacity>
-            </View>
-
-            {/* Action Group 2 (Destructive) */}
-            <View className="bg-[#F1F5F9] rounded-[22px] overflow-hidden">
-              {/* 3. Delete Option */}
-              <TouchableOpacity
-                activeOpacity={0.7}
-                onPress={() =>
-                  closeActionSheet(() => {
-                    if (!isOwner) {
-                      toast.warning(
-                        'Permission Denied',
-                        'You can only delete recipes that you created.'
-                      );
-                      return;
-                    }
-                    handleDelete();
-                  })
-                }  
-                className="flex-row items-center justify-between px-4 py-4 active:bg-red-100/50"
-              >
-                <Text
-                  style={{ fontFamily: fonts.bold }}
-                  className="text-[16px] font-bold text-red-600"
-                >
-                  Delete Recipe
-                </Text>
-                <View className="w-6 h-6 items-end justify-center">
-                  <Ionicons name="trash-outline" size={20} color="#DC2626" />
-                </View>
-              </TouchableOpacity>
-            </View>
-          </Animated.View>
-        </View>
-      )}
 
       {/* Edit Recipe Modal */}
       <EditRecipeModal

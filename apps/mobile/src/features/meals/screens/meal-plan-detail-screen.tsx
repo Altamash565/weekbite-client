@@ -1,14 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  BackHandler,
   Image,
-  Pressable,
   RefreshControl,
   ScrollView,
   Share,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -16,15 +13,7 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, {
-  Easing,
-  runOnJS,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
 import { useMyRecipes } from '../../recipes';
-import { MealActionSheet } from '../components/meal-action-sheet';
 import {
   useCreateMealPlansBatch,
   useDeleteMealPlan,
@@ -49,6 +38,7 @@ import {
 } from '../utils/date.utils';
 import { colors, fonts } from '../../../shared/theme/tokens';
 import { toast } from '../../../shared/services/toast';
+import { openActionSheet } from '../../../shared/services/action-sheet';
 
 const MEAL_TYPE_LABELS: Record<MealType, string> = {
   BREAKFAST: 'Breakfast',
@@ -92,10 +82,6 @@ export const MealPlanDetailScreen: React.FC<MealPlanDetailScreenProps> = ({
 
   const [refreshing, setRefreshing] = useState(false);
   const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
-
-  const [activeSheetPlan, setActiveSheetPlan] = useState<MealPlan | null>(null);
-  const [isPlanMenuOpen, setIsPlanMenuOpen] = useState(false);
-  const menuProgress = useSharedValue(0);
 
   const {
     data: mealPlans = [],
@@ -193,50 +179,103 @@ export const MealPlanDetailScreen: React.FC<MealPlanDetailScreenProps> = ({
   };
 
   const openPlanMenu = () => {
-    setIsPlanMenuOpen(true);
-    menuProgress.value = withTiming(1, {
-      duration: 240,
-      easing: Easing.out(Easing.cubic),
+    openActionSheet({
+      sections: [
+        {
+          type: 'rows',
+          rows: [
+            {
+              id: 'rename',
+              label: 'Rename Meal Plan',
+              icon: 'create-outline',
+              onPress: () =>
+                openPlanModal({
+                  mode: 'edit',
+                  initialTitle: planTitle,
+                  onSubmit: (newTitle) => renamePlanMeta(currentWeekIso, newTitle),
+                }),
+            },
+          ],
+        },
+        {
+          type: 'rows',
+          rows: [
+            {
+              id: 'clear',
+              label: 'Clear Week’s Meals',
+              icon: 'trash-outline',
+              destructive: true,
+              onPress: handleClearWeek,
+            },
+          ],
+        },
+      ],
     });
   };
 
-  const closePlanMenu = useCallback(
-    (callback?: () => void) => {
-      menuProgress.value = withTiming(
-        0,
+  const openMealItemMenu = (plan: MealPlan) => {
+    const title = plan.recipe?.title || recipesById.get(plan.recipeId)?.title;
+    openActionSheet({
+      title,
+      sections: [
         {
-          duration: 200,
-          easing: Easing.in(Easing.cubic),
+          type: 'rows',
+          rows: [
+            {
+              id: 'view',
+              label: 'View Recipe',
+              icon: 'book-outline',
+              onPress: () => onSelectRecipe(plan.recipeId),
+            },
+            {
+              id: 'change',
+              label: 'Change Recipe',
+              icon: 'swap-horizontal-outline',
+              onPress: () => {
+                openMealPicker({
+                  initialMealType: plan.mealType,
+                  mode: 'replace',
+                  showSlotSelector: false,
+                  onNavigateToCreateRecipe,
+                  onSelectRecipes: (recipeIds) => {
+                    if (!recipeIds[0]) return;
+                    updateMutation.mutate(
+                      { id: plan.id, data: { recipeId: recipeIds[0] } },
+                      {
+                        onSuccess: () => closeMealPicker(),
+                      }
+                    );
+                  },
+                });
+              },
+            },
+          ],
         },
-        (finished) => {
-          if (finished) {
-            runOnJS(setIsPlanMenuOpen)(false);
-            if (callback) {
-              runOnJS(callback)();
-            }
-          }
-        }
-      );
-    },
-    [menuProgress]
-  );
-
-  useEffect(() => {
-    if (!isPlanMenuOpen) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      closePlanMenu();
-      return true;
+        {
+          type: 'slots',
+          title: 'Move to Meal Slot',
+          options: MEAL_SLOTS.map((slot) => ({
+            id: slot.type,
+            label: slot.label,
+            active: plan.mealType === slot.type,
+            onPress: () => updateMutation.mutate({ id: plan.id, data: { mealType: slot.type } }),
+          })),
+        },
+        {
+          type: 'rows',
+          rows: [
+            {
+              id: 'remove',
+              label: 'Remove from Day',
+              icon: 'trash-outline',
+              destructive: true,
+              onPress: () => handleDeletePlan(plan),
+            },
+          ],
+        },
+      ],
     });
-    return () => sub.remove();
-  }, [isPlanMenuOpen, closePlanMenu]);
-
-  const menuBackdropStyle = useAnimatedStyle(() => ({
-    opacity: menuProgress.value,
-  }));
-
-  const menuSheetStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: (1 - menuProgress.value) * 320 }],
-  }));
+  };
 
   const handleClearWeek = () => {
     if (mealPlans.length === 0) {
@@ -305,10 +344,6 @@ export const MealPlanDetailScreen: React.FC<MealPlanDetailScreenProps> = ({
       },
     ]);
   };
-
-  const activeSheetTitle = activeSheetPlan
-    ? activeSheetPlan.recipe?.title || recipesById.get(activeSheetPlan.recipeId)?.title
-    : undefined;
 
   return (
     <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
@@ -562,7 +597,7 @@ export const MealPlanDetailScreen: React.FC<MealPlanDetailScreenProps> = ({
 
                             <TouchableOpacity
                               activeOpacity={0.7}
-                              onPress={() => setActiveSheetPlan(plan)}
+                              onPress={() => openMealItemMenu(plan)}
                               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                               className="w-9 h-9 rounded-xl bg-surface-low items-center justify-center"
                             >
@@ -582,94 +617,6 @@ export const MealPlanDetailScreen: React.FC<MealPlanDetailScreenProps> = ({
             })
           )}
         </ScrollView>
-      )}
-
-      {/* Meal Item Action Sheet */}
-      <MealActionSheet
-        mealPlan={activeSheetPlan}
-        recipeTitle={activeSheetTitle}
-        onClose={() => setActiveSheetPlan(null)}
-        onViewRecipe={onSelectRecipe}
-        onChangeRecipe={(plan) => {
-          openMealPicker({
-            initialMealType: plan.mealType,
-            mode: 'replace',
-            showSlotSelector: false,
-            onNavigateToCreateRecipe,
-            onSelectRecipes: (recipeIds) => {
-              if (!recipeIds[0]) return;
-              updateMutation.mutate(
-                { id: plan.id, data: { recipeId: recipeIds[0] } },
-                {
-                  onSuccess: () => closeMealPicker(),
-                }
-              );
-            },
-          });
-        }}
-        onMoveMealType={(plan, nextType) =>
-          updateMutation.mutate({ id: plan.id, data: { mealType: nextType } })
-        }
-        onDelete={handleDeletePlan}
-      />
-
-      {/* Plan Options Action Sheet */}
-      {isPlanMenuOpen && (
-        <View style={StyleSheet.absoluteFill} className="z-50 justify-end">
-          <Animated.View
-            style={[
-              StyleSheet.absoluteFill,
-              menuBackdropStyle,
-              { backgroundColor: 'rgba(0, 0, 0, 0.45)' },
-            ]}
-          >
-            <Pressable style={StyleSheet.absoluteFill} onPress={() => closePlanMenu()} />
-          </Animated.View>
-
-          <Animated.View
-            style={[
-              menuSheetStyle,
-              { paddingBottom: Math.max(insets.bottom + 8, 24) },
-            ]}
-            className="bg-surface rounded-t-[28px] px-4 pt-2.5 border-t border-border"
-          >
-            <View className="w-10 h-1 rounded-full bg-border self-center mb-3 mt-0.5" />
-
-            <View className="bg-surface-low rounded-[22px] overflow-hidden mb-2.5">
-              <TouchableOpacity
-                activeOpacity={0.7}
-                onPress={() =>
-                  closePlanMenu(() =>
-                    openPlanModal({
-                      mode: 'edit',
-                      initialTitle: planTitle,
-                      onSubmit: (newTitle) => renamePlanMeta(currentWeekIso, newTitle),
-                    })
-                  )
-                }
-                className="flex-row items-center justify-between px-4 py-4"
-              >
-                <Text style={{ fontFamily: fonts.bold }} className="text-[16px] text-text-primary">
-                  Rename Meal Plan
-                </Text>
-                <Ionicons name="create-outline" size={20} color={colors.textPrimary} />
-              </TouchableOpacity>
-            </View>
-
-            <View className="bg-surface-low rounded-[22px] overflow-hidden">
-              <TouchableOpacity
-                activeOpacity={0.7}
-                onPress={() => closePlanMenu(handleClearWeek)}
-                className="flex-row items-center justify-between px-4 py-4"
-              >
-                <Text style={{ fontFamily: fonts.bold }} className="text-[16px] text-error">
-                  Clear Week’s Meals
-                </Text>
-                <Ionicons name="trash-outline" size={20} color={colors.error} />
-              </TouchableOpacity>
-            </View>
-          </Animated.View>
-        </View>
       )}
     </View>
   );
