@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Dimensions,
@@ -18,9 +18,8 @@ import { RecipeDetailScreen } from './recipe-detail-screen';
 import { CreateRecipeModal } from '../components/create-recipe-modal';
 import { LayoutModeToggle } from '../components/layout-mode-toggle';
 import { ChefIllustration } from '../components/chef-illustration';
-import { useFavorites, useRecipes, useToggleFavorite } from '../hooks/useRecipes';
+import { useFavorites, useMyRecipes, useToggleFavorite } from '../hooks/useRecipes';
 import { Recipe } from '../types/recipes.types';
-import { useCurrentUser } from '../../auth';
 import { colors, fonts } from '../../../shared/theme/tokens';
 import { useKeyboardVisible } from '../../../shared/hooks/useKeyboardVisible';
 
@@ -42,6 +41,7 @@ export const RecipesScreen: React.FC<RecipesScreenProps> = ({
   const searchInputRef = React.useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
   const [layoutMode, setLayoutMode] = useState<'grid' | 'list'>('grid');
   const [refreshing, setRefreshing] = useState(false);
 
@@ -57,20 +57,13 @@ export const RecipesScreen: React.FC<RecipesScreenProps> = ({
   };
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
-  // User Authentication Context
-  const { data: user, isLoading: isUserLoading } = useCurrentUser();
-  const currentUserId = user?.id || user?._id;
-
   // Queries & Mutations
   const {
-    data: recipesData,
+    data: myRecipes = [],
     isLoading,
     refetch,
     error,
-  } = useRecipes({
-    search: search.trim() || undefined,
-    limit: 50,
-  });
+  } = useMyRecipes();
 
   const { data: favorites = [], refetch: refetchFavorites } = useFavorites();
   const toggleFavoriteMutation = useToggleFavorite();
@@ -79,21 +72,19 @@ export const RecipesScreen: React.FC<RecipesScreenProps> = ({
     return new Set(favorites.map((f) => f.recipeId));
   }, [favorites]);
 
-  // Only display recipes created by the current authenticated user
   const recipes = useMemo(() => {
-    const all = recipesData?.recipes || [];
-    if (!currentUserId) return [];
-    return all.filter(
-      (recipe) =>
-        recipe.createdById === currentUserId ||
-        recipe.createdBy?.id === currentUserId ||
-        Boolean(
-          user?.email &&
-          recipe.createdBy?.email &&
-          recipe.createdBy.email.toLowerCase() === user.email.toLowerCase()
-        )
-    );
-  }, [recipesData?.recipes, currentUserId, user?.email]);
+    const query = deferredSearch.trim().toLowerCase();
+    if (!query) return myRecipes;
+
+    return myRecipes.filter((recipe) => {
+      if (recipe.title.toLowerCase().includes(query)) return true;
+      if (recipe.description?.toLowerCase().includes(query)) return true;
+      if (recipe.category.toLowerCase().includes(query)) return true;
+      return Boolean(
+        recipe.ingredients?.some((ing) => ing.name.toLowerCase().includes(query))
+      );
+    });
+  }, [myRecipes, deferredSearch]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -166,7 +157,7 @@ export const RecipesScreen: React.FC<RecipesScreenProps> = ({
       )}
 
       {/* Main Feed */}
-      {(isLoading || (isUserLoading && !user)) && !refreshing ? (
+      {isLoading && !refreshing ? (
         <View className="flex-1 items-center justify-center pb-16">
           <ActivityIndicator size="large" color={colors.primaryDark} />
           <Text

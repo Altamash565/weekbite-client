@@ -25,19 +25,29 @@ export class ApiError extends Error {
   }
 }
 
+function splitKeyValue(pair: string): [string, string] | null {
+  const trimmed = pair.trim();
+  const eqIndex = trimmed.indexOf('=');
+  if (eqIndex <= 0) return null;
+  const key = trimmed.slice(0, eqIndex).trim();
+  const val = trimmed.slice(eqIndex + 1).trim();
+  if (!key || !val) return null;
+  return [key, val];
+}
+
 /**
  * Extracts and persists accessToken & refreshToken from Set-Cookie headers or response JSON
  */
 async function processIncomingCookies(response: Response, responseData?: unknown): Promise<void> {
   const setCookie = response.headers.get('set-cookie');
-  let currentCookie = (await tokenCache.getToken(COOKIE_STORAGE_KEY)) || '';
+  const currentCookie = (await tokenCache.getToken(COOKIE_STORAGE_KEY)) || '';
   const cookieMap = new Map<string, string>();
 
   // Parse existing stored cookies
   if (currentCookie) {
     currentCookie.split(';').forEach((part) => {
-      const [k, v] = part.trim().split('=');
-      if (k && v) cookieMap.set(k.trim(), v.trim());
+      const parsed = splitKeyValue(part);
+      if (parsed) cookieMap.set(parsed[0], parsed[1]);
     });
   }
 
@@ -47,14 +57,15 @@ async function processIncomingCookies(response: Response, responseData?: unknown
     for (const cookieStr of rawCookies) {
       const [cookiePair] = cookieStr.split(';');
       if (cookiePair) {
-        const [key, val] = cookiePair.trim().split('=');
-        if (key && val) {
-          cookieMap.set(key.trim(), val.trim());
-          if (key.trim() === 'accessToken') {
-            await tokenCache.saveToken(ACCESS_TOKEN_KEY, val.trim());
+        const parsed = splitKeyValue(cookiePair);
+        if (parsed) {
+          const [key, val] = parsed;
+          cookieMap.set(key, val);
+          if (key === 'accessToken') {
+            await tokenCache.saveToken(ACCESS_TOKEN_KEY, val);
           }
-          if (key.trim() === 'refreshToken') {
-            await tokenCache.saveToken(REFRESH_TOKEN_KEY, val.trim());
+          if (key === 'refreshToken') {
+            await tokenCache.saveToken(REFRESH_TOKEN_KEY, val);
           }
         }
       }
@@ -118,12 +129,41 @@ export async function clearAuthSession(): Promise<void> {
   await tokenCache.clearToken?.(REFRESH_TOKEN_KEY);
 }
 
-let isRefreshing = false;
-let refreshSubscribers: Array<(succeeded: boolean) => void> = [];
+let refreshPromise: Promise<boolean> | null = null;
 
-function onRefreshed(succeeded: boolean) {
-  refreshSubscribers.forEach((callback) => callback(succeeded));
-  refreshSubscribers = [];
+async function refreshSession(): Promise<boolean> {
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      try {
+        const refreshResponse = await fetch(`${API_BASE_URL}/auth/refresh`, {
+          method: 'POST',
+          headers: await getOutgoingHeaders(),
+          credentials: 'include',
+        });
+
+        if (!refreshResponse.ok) {
+          await clearAuthSession();
+          return false;
+        }
+
+        let refreshData: unknown;
+        try {
+          refreshData = await refreshResponse.json();
+        } catch {
+          // No json body
+        }
+        await processIncomingCookies(refreshResponse, refreshData);
+        return true;
+      } catch {
+        await clearAuthSession();
+        return false;
+      } finally {
+        refreshPromise = null;
+      }
+    })();
+  }
+
+  return refreshPromise;
 }
 
 /**
@@ -153,57 +193,24 @@ export async function apiRequest<T = unknown>(
     );
   }
 
-  // Handle 401 Unauthorized by attempting to refresh token
-  if (response.status === 401 && !options.skipAuthRefresh && !endpoint.includes('/auth/login') && !endpoint.includes('/auth/refresh')) {
-    if (!isRefreshing) {
-      isRefreshing = true;
-      try {
-        const refreshResponse = await fetch(`${API_BASE_URL}/auth/refresh`, {
-          method: 'POST',
-          headers: await getOutgoingHeaders(),
-          credentials: 'include',
-        });
+  // Handle 401 Unauthorized by attempting to refresh token once across concurrent requests
+  const isAuthBypassEndpoint =
+    endpoint.includes('/auth/login') ||
+    endpoint.includes('/auth/register') ||
+    endpoint.includes('/auth/refresh') ||
+    endpoint.includes('/auth/logout');
 
-        if (refreshResponse.ok) {
-          let refreshData: unknown;
-          try {
-            refreshData = await refreshResponse.json();
-          } catch {
-            // No json body
-          }
-          await processIncomingCookies(refreshResponse, refreshData);
-          isRefreshing = false;
-          onRefreshed(true);
-        } else {
-          await clearAuthSession();
-          isRefreshing = false;
-          onRefreshed(false);
-          throw new ApiError('Session expired. Please sign in again.', 401);
-        }
-      } catch (err) {
-        await clearAuthSession();
-        isRefreshing = false;
-        onRefreshed(false);
-        throw err;
-      }
-    }
-
-    // Wait for the in-progress refresh
-    const refreshSucceeded = await new Promise<boolean>((resolve) => {
-      refreshSubscribers.push(resolve);
-    });
+  if (response.status === 401 && !options.skipAuthRefresh && !isAuthBypassEndpoint) {
+    const refreshSucceeded = await refreshSession();
 
     if (refreshSucceeded) {
-      // Retry original request with fresh credentials
-      const updatedHeaders = await getOutgoingHeaders(options.headers);
       return apiRequest<T>(endpoint, {
         ...options,
-        headers: updatedHeaders,
         skipAuthRefresh: true,
       });
-    } else {
-      throw new ApiError('Session expired. Please sign in again.', 401);
     }
+
+    throw new ApiError('Session expired. Please sign in again.', 401);
   }
 
   let data: unknown;

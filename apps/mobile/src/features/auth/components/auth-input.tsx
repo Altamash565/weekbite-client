@@ -28,6 +28,8 @@ export const AuthInput: React.FC<AuthInputProps> = ({
   textContentType,
   keyboardType,
   importantForAutofill,
+  onFocus,
+  onBlur,
   ...props
 }) => {
   const [showPassword, setShowPassword] = useState(!isPassword);
@@ -94,8 +96,14 @@ export const AuthInput: React.FC<AuthInputProps> = ({
           className={`flex-1 h-full font-regular text-[15px] text-text-primary ${className}`}
           placeholderTextColor={colors.textSecondary}
           secureTextEntry={isPassword && !showPassword}
-          onFocus={() => setIsFocused(true)}
-          onBlur={() => setIsFocused(false)}
+          onFocus={(e) => {
+            setIsFocused(true);
+            onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setIsFocused(false);
+            onBlur?.(e);
+          }}
           autoCapitalize={resolvedAutoCapitalize}
           autoCorrect={autoCorrect}
           autoComplete={resolvedAutoComplete}

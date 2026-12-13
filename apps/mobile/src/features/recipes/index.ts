@@ -7,6 +7,7 @@ export * from './components/recipe-detail-modal';
 export * from './components/create-recipe-modal';
 export * from './components/edit-recipe-modal';
 export * from './components/layout-mode-toggle';
+export * from './components/chef-illustration';
 export * from './screens/recipes-screen';
 export * from './screens/create-recipe-screen';
 export * from './screens/home-discover-screen';

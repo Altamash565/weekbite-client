@@ -27,10 +27,16 @@ export const ToastContainer: React.FC = () => {
   const hideToast = useToastStore((state) => state.hide);
 
   const [renderedToast, setRenderedToast] = React.useState<ToastData | null>(null);
+  const renderedToastRef = useRef<ToastData | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const translateY = useSharedValue(20);
   const opacity = useSharedValue(0);
+
+  const clearRenderedToast = React.useCallback(() => {
+    renderedToastRef.current = null;
+    setRenderedToast(null);
+  }, []);
 
   const dismiss = React.useCallback(() => {
     if (timerRef.current) {
@@ -51,14 +57,15 @@ export const ToastContainer: React.FC = () => {
       (finished) => {
         if (finished) {
           runOnJS(hideToast)();
-          runOnJS(setRenderedToast)(null);
+          runOnJS(clearRenderedToast)();
         }
       }
     );
-  }, [hideToast, opacity, translateY]);
+  }, [clearRenderedToast, hideToast, opacity, translateY]);
 
   useEffect(() => {
     if (currentToast) {
+      renderedToastRef.current = currentToast;
       setRenderedToast(currentToast);
 
       if (timerRef.current) {
@@ -79,7 +86,7 @@ export const ToastContainer: React.FC = () => {
       timerRef.current = setTimeout(() => {
         dismiss();
       }, duration);
-    } else if (renderedToast) {
+    } else if (renderedToastRef.current) {
       dismiss();
     }
 
@@ -88,7 +95,7 @@ export const ToastContainer: React.FC = () => {
         clearTimeout(timerRef.current);
       }
     };
-  }, [currentToast, dismiss, opacity, renderedToast, translateY]);
+  }, [currentToast, dismiss, opacity, translateY]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: translateY.value }],
@@ -101,6 +108,7 @@ export const ToastContainer: React.FC = () => {
 
   const isError = renderedToast.type === 'error';
   const isWarning = renderedToast.type === 'warning';
+  const isInfo = renderedToast.type === 'info';
 
   const bottomOffset = Math.max(insets.bottom + 24, 40);
 
@@ -128,7 +136,9 @@ export const ToastContainer: React.FC = () => {
         <TouchableOpacity
           activeOpacity={0.9}
           onPress={dismiss}
-          className="flex-row items-center px-4 py-2.5 rounded-full border"
+          className={`flex-row items-center px-4 py-2.5 border ${
+            renderedToast.subMessage ? 'rounded-2xl' : 'rounded-full'
+          }`}
           style={{
             backgroundColor: isDark ? '#1E293B' : '#FFFFFF',
             borderColor: isDark ? '#334155' : '#E2E8F0',
@@ -139,11 +149,16 @@ export const ToastContainer: React.FC = () => {
             elevation: 2,
           }}
         >
-          {/* Tick in a circle icon */}
           {isError ? (
             <Ionicons name="alert-circle" size={19} color="#DC2626" />
           ) : isWarning ? (
             <Ionicons name="warning" size={19} color="#D97706" />
+          ) : isInfo ? (
+            <Ionicons
+              name="information-circle"
+              size={19}
+              color={isDark ? '#38BDF8' : '#0284C7'}
+            />
           ) : (
             <Ionicons
               name="checkmark-circle"
@@ -152,17 +167,30 @@ export const ToastContainer: React.FC = () => {
             />
           )}
 
-          {/* Simple raw message */}
-          <Text
-            style={{
-              fontFamily: fonts.semiBold,
-              color: isDark ? '#F8FAFC' : '#0F172A',
-            }}
-            className="text-[13.5px] ml-2.5"
-            numberOfLines={1}
-          >
-            {renderedToast.message}
-          </Text>
+          <View className="ml-2.5 shrink">
+            <Text
+              style={{
+                fontFamily: fonts.semiBold,
+                color: isDark ? '#F8FAFC' : '#0F172A',
+              }}
+              className="text-[13.5px]"
+              numberOfLines={1}
+            >
+              {renderedToast.message}
+            </Text>
+            {Boolean(renderedToast.subMessage) && (
+              <Text
+                style={{
+                  fontFamily: fonts.regular,
+                  color: isDark ? '#CBD5E1' : '#475569',
+                }}
+                className="text-[12px] mt-0.5"
+                numberOfLines={2}
+              >
+                {renderedToast.subMessage}
+              </Text>
+            )}
+          </View>
         </TouchableOpacity>
       </Animated.View>
     </View>

@@ -1,4 +1,4 @@
-import React, { ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -141,48 +141,17 @@ export const RecipeDetailScreen: React.FC<RecipeDetailScreenProps> = ({
     }));
   };
 
-  // Entrance & Exit Transition Animation (Minimal & Real)
-  const translateX = useSharedValue(24);
-  const opacity = useSharedValue(0);
-  const isClosingRef = useRef(false);
-
-  useEffect(() => {
-    translateX.value = withTiming(0, {
-      duration: 220,
-      easing: Easing.out(Easing.cubic),
-    });
-    opacity.value = withTiming(1, {
-      duration: 220,
-      easing: Easing.out(Easing.cubic),
-    });
-  }, [opacity, translateX]);
-
-  const handleBack = () => {
-    if (isClosingRef.current) return;
-    isClosingRef.current = true;
-
-    translateX.value = withTiming(24, {
-      duration: 160,
-      easing: Easing.in(Easing.cubic),
-    });
-    opacity.value = withTiming(
-      0,
-      {
-        duration: 160,
-        easing: Easing.in(Easing.cubic),
-      },
-      (finished) => {
-        if (finished) {
-          runOnJS(onBack)();
-        }
-      }
-    );
-  };
+  const handleBack = useCallback(() => {
+    onBack();
+  }, [onBack]);
 
 
 
+  const currentUserId = user?.id || user?._id;
   const isOwner = Boolean(
-    user && recipe && (user.id === recipe.createdById || user.id === recipe.createdBy?.id)
+    currentUserId &&
+      recipe &&
+      (currentUserId === recipe.createdById || currentUserId === recipe.createdBy?.id)
   );
 
   const handleDelete = () => {
@@ -254,14 +223,11 @@ export const RecipeDetailScreen: React.FC<RecipeDetailScreenProps> = ({
     transform: [{ translateY: (1 - sheetProgress.value) * 380 }],
   }));
 
-  // Hardware Back Button (Android)
+  // Hardware Back Button (Android) — intercept only while action sheet is open
   useEffect(() => {
+    if (!isSheetMounted) return;
     const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (isSheetMounted) {
-        closeActionSheet();
-        return true;
-      }
-      handleBack();
+      closeActionSheet();
       return true;
     });
 
@@ -277,16 +243,11 @@ export const RecipeDetailScreen: React.FC<RecipeDetailScreenProps> = ({
       .filter((s) => Boolean(s));
   }, [recipe?.instructions]);
 
-  const animatedScreenStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-    transform: [{ translateX: translateX.value }],
-  }));
-
   const totalTime = (recipe?.prepTime || 0) + (recipe?.cookTime || 0);
 
   return (
-    <Animated.View
-      style={[animatedScreenStyle, { paddingTop: insets.top }]}
+    <View
+      style={{ paddingTop: insets.top }}
       className="flex-1 bg-white relative"
     >
       <StatusBar style="dark" />
@@ -749,7 +710,7 @@ export const RecipeDetailScreen: React.FC<RecipeDetailScreenProps> = ({
                     if (!isOwner) {
                       toast.warning(
                         'Permission Denied',
-                        'You can only edit recipes that you created.'
+                        'You can only delete recipes that you created.'
                       );
                       return;
                     }
@@ -780,7 +741,7 @@ export const RecipeDetailScreen: React.FC<RecipeDetailScreenProps> = ({
                     if (!isOwner) {
                       toast.warning(
                         'Permission Denied',
-                        'You can only edit recipes that you created.'
+                        'You can only delete recipes that you created.'
                       );
                       return;
                     }
@@ -810,6 +771,6 @@ export const RecipeDetailScreen: React.FC<RecipeDetailScreenProps> = ({
         recipe={recipe}
         onClose={() => setIsEditModalOpen(false)}
       />
-    </Animated.View>
+    </View>
   );
 };

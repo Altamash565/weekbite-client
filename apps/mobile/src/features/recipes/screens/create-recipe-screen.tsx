@@ -1,8 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  BackHandler,
   Image,
   Keyboard,
   KeyboardAvoidingView,
@@ -21,14 +20,12 @@ import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
   FadeInDown,
   FadeInUp,
   FadeOutDown,
   FadeOutUp,
-  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -155,55 +152,10 @@ export const CreateRecipeScreen: React.FC<CreateRecipeScreenProps> = ({ onBack }
   const cookHoursInputRef = useRef<React.ElementRef<typeof TextInput>>(null);
   const cookMinutesInputRef = useRef<React.ElementRef<typeof TextInput>>(null);
 
-  // Entrance & Exit Transition Animation
-  const translateX = useSharedValue(28);
-  const opacity = useSharedValue(0);
-  const isClosingRef = useRef(false);
-
-  useEffect(() => {
-    translateX.value = withTiming(0, {
-      duration: 220,
-      easing: Easing.out(Easing.cubic),
-    });
-    opacity.value = withTiming(1, {
-      duration: 220,
-      easing: Easing.out(Easing.cubic),
-    });
-  }, [opacity, translateX]);
-
-  const handleBack = () => {
-    if (isClosingRef.current) return;
-    isClosingRef.current = true;
-    translateX.value = withTiming(28, {
-      duration: 160,
-      easing: Easing.in(Easing.cubic),
-    });
-    opacity.value = withTiming(
-      0,
-      {
-        duration: 160,
-        easing: Easing.in(Easing.cubic),
-      },
-      (finished) => {
-        if (finished) {
-          runOnJS(onBack)();
-        }
-      }
-    );
-  };
-
-  useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      handleBack();
-      return true;
-    });
-    return () => sub.remove();
-  }, []);
-
-  const animatedScreenStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-    transform: [{ translateX: translateX.value }],
-  }));
+  const handleBack = useCallback(() => {
+    Keyboard.dismiss();
+    onBack();
+  }, [onBack]);
 
   // Form Fields State matching reference design & backend DTO
   const [title, setTitle] = useState('');
@@ -811,9 +763,8 @@ export const CreateRecipeScreen: React.FC<CreateRecipeScreenProps> = ({ onBack }
     CATEGORY_OPTIONS.find((c) => c.value === category)?.label || 'Dinner';
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-      <Animated.View style={[styles.root, animatedScreenStyle]}>
-        <StatusBar style="dark" />
+    <View style={styles.root}>
+      <StatusBar style="dark" />
 
         {/* Top Navigation Header */}
         <View
@@ -1411,8 +1362,7 @@ export const CreateRecipeScreen: React.FC<CreateRecipeScreenProps> = ({ onBack }
           </ScrollView>
         </Animated.View>
       </Modal>
-    </Animated.View>
-  </GestureHandlerRootView>
+    </View>
   );
 };
 

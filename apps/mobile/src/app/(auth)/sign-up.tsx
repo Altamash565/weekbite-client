@@ -1,13 +1,19 @@
 import React from 'react';
+import { useRouter } from 'expo-router';
 import { SignUpScreen } from '../../features/auth';
 
-interface SignUpRouteProps {
-  onNavigateToSignIn?: () => void;
+export default function SignUpRoute() {
+  const router = useRouter();
+
+  return (
+    <SignUpScreen
+      onNavigateToSignIn={() => {
+        if (router.canGoBack()) {
+          router.back();
+        } else {
+          router.replace('/(auth)/sign-in');
+        }
+      }}
+    />
+  );
 }
-
-export function SignUpRoute({ onNavigateToSignIn }: SignUpRouteProps) {
-  return <SignUpScreen onNavigateToSignIn={onNavigateToSignIn ?? (() => {})} />;
-}
-
-export default SignUpRoute;
-

@@ -104,6 +104,7 @@ export const FavouritesScreen: React.FC<FavouritesScreenProps> = ({ onSelectReci
         ) : (
           favorites.map((fav) => {
             const recipe = fav.recipe;
+            if (!recipe) return null;
             return (
               <TouchableOpacity
                 key={fav.id}

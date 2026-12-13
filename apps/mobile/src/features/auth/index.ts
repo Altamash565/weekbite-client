@@ -1,6 +1,5 @@
 export { SignInScreen } from './screens/sign-in-screen';
 export { SignUpScreen } from './screens/sign-up-screen';
-export { AuthNavigator } from './screens/auth-navigator';
 export { AuthButton } from './components/auth-button';
 export { AuthInput } from './components/auth-input';
 export { SocialButton } from './components/social-button';

@@ -44,7 +44,12 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
     }));
   };
 
-  const isOwner = Boolean(user && recipe && user.id === recipe.createdById);
+  const currentUserId = user?.id || user?._id;
+  const isOwner = Boolean(
+    currentUserId &&
+      recipe &&
+      (currentUserId === recipe.createdById || currentUserId === recipe.createdBy?.id)
+  );
 
   const handleDelete = () => {
     if (!recipeId) return;
