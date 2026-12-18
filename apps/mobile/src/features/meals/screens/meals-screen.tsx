@@ -272,9 +272,9 @@ export const MealsScreen: React.FC<MealsScreenProps> = ({ onOpenMealPlan }) => {
         }
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         accessibilityLabel="Create meal plan"
-        className="absolute right-5 bottom-4 w-14 h-14 rounded-[8px] bg-primary items-center justify-center"
+        className="absolute right-5 bottom-4 w-14 h-14 rounded-[12px] bg-primary items-center justify-center"
       >
-        <Ionicons name="add" size={30} color={colors.onPrimary} />
+        <Ionicons name="add" size={28} color={colors.onPrimary || '#0F2A0F'} />
       </TouchableOpacity>
     </View>
   );

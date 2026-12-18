@@ -20,6 +20,7 @@ import { BlurredActionSheetHost } from '../shared/components/blurred-action-shee
 import { BlurTargetProvider } from '../shared/services/blur-target';
 import { useCurrentUser } from '../features/auth';
 import { CreateMealPlanModal, MealPickerModal, MealTypeOptionsSheet } from '../features/meals';
+import { AddGroceryItemsModal, CreateGroceryListModal } from '../features/groceries';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -94,6 +95,8 @@ export function RootLayout() {
                 <RootNavigator />
               </BlurTargetView>
               <CreateMealPlanModal />
+              <CreateGroceryListModal />
+              <AddGroceryItemsModal />
               <MealTypeOptionsSheet />
               <BlurredActionSheetHost />
               <MealPickerModal />
