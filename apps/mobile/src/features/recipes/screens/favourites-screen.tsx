@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -10,53 +10,144 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { RecipeDetailScreen } from './recipe-detail-screen';
-import { useFavorites, useToggleFavorite } from '../hooks/useRecipes';
+import { CollectionCollageCard } from '../components/collection-collage-card';
+import { useFavorites, useMyRecipes } from '../hooks/useRecipes';
+import {
+  ALL_FAVOURITES_COLLECTION_ID,
+  useCollectionsStore,
+} from '../store/collections.store';
+import { Recipe } from '../types/recipes.types';
+import { toast } from '../../../shared/services/toast';
 import { colors, fonts } from '../../../shared/theme/tokens';
 
 interface FavouritesScreenProps {
-  onSelectRecipe?: (recipeId: string) => void;
+  onOpenCollection?: (collectionId: string) => void;
 }
 
-export const FavouritesScreen: React.FC<FavouritesScreenProps> = ({ onSelectRecipe }) => {
+export const FavouritesScreen: React.FC<FavouritesScreenProps> = ({
+  onOpenCollection,
+}) => {
   const insets = useSafeAreaInsets();
   const [refreshing, setRefreshing] = useState(false);
-  const [selectedRecipeId, setSelectedRecipeId] = useState<string | null>(null);
 
-  const { data: favorites = [], isLoading, refetch, error } = useFavorites();
-  const toggleFavoriteMutation = useToggleFavorite();
+  const sortOrder = useCollectionsStore((s) => s.sortOrder);
+  const toggleSortOrder = useCollectionsStore((s) => s.toggleSortOrder);
+  const collections = useCollectionsStore((s) => s.collections);
+  const createCollection = useCollectionsStore((s) => s.createCollection);
+  const openCollectionModal = useCollectionsStore((s) => s.openCollectionModal);
+
+  const {
+    data: favorites = [],
+    isLoading,
+    refetch: refetchFavorites,
+    error,
+  } = useFavorites();
+  const { data: myRecipes = [], refetch: refetchRecipes } = useMyRecipes();
+
+  const recipeById = useMemo(() => {
+    const map = new Map<string, Recipe>();
+    for (const r of myRecipes) {
+      map.set(r.id, r);
+    }
+    for (const fav of favorites) {
+      if (fav.recipe && !map.has(fav.recipeId)) {
+        map.set(fav.recipeId, fav.recipe);
+      }
+    }
+    return map;
+  }, [myRecipes, favorites]);
+
+  const collectionCards = useMemo(() => {
+    const customCards = collections.map((col) => {
+      const images: Array<string | null | undefined> = [];
+      for (const rid of col.recipeIds) {
+        const img = recipeById.get(rid)?.image;
+        if (img && images.length < 3 && !images.includes(img)) {
+          images.push(img);
+        }
+      }
+      return {
+        id: col.id,
+        title: col.name,
+        recipeCount: col.recipeIds.length,
+        images,
+        createdAt: col.createdAt,
+      };
+    });
+
+    customCards.sort((a, b) =>
+      sortOrder === 'newest' ? b.createdAt - a.createdAt : a.createdAt - b.createdAt
+    );
+
+    const favImages: Array<string | null | undefined> = [];
+    for (const fav of favorites) {
+      const img = fav.recipe?.image ?? recipeById.get(fav.recipeId)?.image;
+      if (img && favImages.length < 3 && !favImages.includes(img)) {
+        favImages.push(img);
+      }
+    }
+
+    const allFavouritesCard = {
+      id: ALL_FAVOURITES_COLLECTION_ID,
+      title: 'Favourites',
+      recipeCount: favorites.length,
+      images: favImages,
+      createdAt: 0,
+    };
+
+    return [allFavouritesCard, ...customCards];
+  }, [collections, favorites, recipeById, sortOrder]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
-    await refetch();
+    await Promise.all([refetchFavorites(), refetchRecipes()]);
     setRefreshing(false);
   };
 
-  const handleToggleFavorite = (recipeId: string) => {
-    toggleFavoriteMutation.mutate({ recipeId, isFavorited: true });
+  const handleOpenCreateModal = () => {
+    openCollectionModal({
+      mode: 'create',
+      initialName: '',
+      onSubmit: (name) => {
+        const created = createCollection(name);
+        toast.success('Collection created', created.name);
+      },
+    });
   };
 
   return (
     <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
       <StatusBar style="dark" />
 
-      {/* Header */}
-      <View className="px-5 pt-3 pb-3 flex-row items-center justify-between">
-        <View>
-          <Text className="font-bold text-2xl text-text-primary tracking-tight">
-            Favourites
-          </Text>
-          <Text className="font-regular text-xs text-text-secondary mt-0.5">
-            {favorites.length} saved recipes
-          </Text>
-        </View>
-
-        <View className="w-10 h-10 rounded-2xl bg-primary-tint items-center justify-center">
-          <Ionicons name="bookmark" size={20} color={colors.primaryDark} />
-        </View>
+      {/* Top Header matching MealsScreen */}
+      <View className="px-5 pt-3 pb-2.5 border-b border-border/60 bg-surface">
+        <Text
+          style={{ fontFamily: fonts.bold }}
+          className="text-2xl text-text-primary tracking-tight"
+        >
+          Favourites
+        </Text>
       </View>
 
-      {/* Content */}
+      {/* Sort Filter Row matching MealsScreen */}
+      <View className="px-5 pt-3 pb-2 flex-row items-center justify-end">
+        <TouchableOpacity
+          activeOpacity={0.75}
+          onPress={toggleSortOrder}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          className="flex-row items-center bg-surface border border-border rounded-xl px-3.5 h-[40px]"
+        >
+          <Ionicons name="swap-vertical" size={15} color={colors.textPrimary} />
+          <Text
+            style={{ fontFamily: fonts.semiBold }}
+            className="text-[13px] text-text-primary ml-1.5"
+          >
+            {sortOrder === 'newest' ? 'Newest' : 'Oldest'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Collections Collage Feed */}
       {isLoading && !refreshing ? (
         <View className="flex-1 items-center justify-center pb-16">
           <ActivityIndicator size="large" color={colors.primaryDark} />
@@ -64,12 +155,13 @@ export const FavouritesScreen: React.FC<FavouritesScreenProps> = ({ onSelectReci
             style={{ fontFamily: fonts.medium }}
             className="text-xs text-text-secondary mt-3"
           >
-            Loading your favourites...
+            Loading your collections...
           </Text>
         </View>
       ) : (
         <ScrollView
           className="flex-1 px-5 pt-2"
+          contentContainerStyle={{ paddingBottom: 92 }}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
@@ -80,88 +172,56 @@ export const FavouritesScreen: React.FC<FavouritesScreenProps> = ({ onSelectReci
           }
         >
           {error ? (
-          <View className="py-12 items-center justify-center bg-surface rounded-2xl border border-border p-6 mt-2">
-            <Ionicons name="alert-circle-outline" size={32} color={colors.error || '#D64545'} />
-            <Text className="font-semibold text-sm text-text-primary mt-2">
-              Failed to load favourites
-            </Text>
-            <Text className="font-regular text-xs text-text-secondary text-center mt-1">
-              {error.message}
-            </Text>
-          </View>
-        ) : favorites.length === 0 ? (
-          <View className="py-16 items-center justify-center bg-surface rounded-2xl border border-border p-6 mt-2">
-            <View className="w-14 h-14 rounded-2xl bg-primary-tint items-center justify-center mb-3">
-              <Ionicons name="bookmark-outline" size={28} color={colors.primaryDark} />
-            </View>
-            <Text className="font-bold text-base text-text-primary text-center">
-              No favourites saved yet
-            </Text>
-            <Text className="font-regular text-xs text-text-secondary text-center mt-1 max-w-[240px]">
-              Bookmark any recipe in your Cookbook to keep it handy here.
-            </Text>
-          </View>
-        ) : (
-          favorites.map((fav) => {
-            const recipe = fav.recipe;
-            if (!recipe) return null;
-            return (
-              <TouchableOpacity
-                key={fav.id}
-                activeOpacity={0.8}
-                onPress={() => onSelectRecipe ? onSelectRecipe(fav.recipeId) : setSelectedRecipeId(fav.recipeId)}
-                className="bg-surface rounded-xl border border-border p-4 mb-3 flex-row items-center justify-between"
+            <View className="py-12 items-center justify-center bg-surface rounded-2xl border border-border p-6 mt-2">
+              <Ionicons name="alert-circle-outline" size={32} color={colors.error} />
+              <Text
+                style={{ fontFamily: fonts.bold }}
+                className="text-sm text-text-primary mt-2"
               >
-                <View className="flex-1 pr-3">
-                  <View className="flex-row items-center mb-1">
-                    {Boolean(recipe.category) && (
-                      <View className="bg-primary-tint px-2 py-0.5 rounded mr-2">
-                        <Text className="font-semibold text-[9px] text-primary-dark uppercase">
-                          {recipe.category}
-                        </Text>
-                      </View>
-                    )}
-                    <Text className="font-medium text-xs text-text-secondary">
-                      {recipe.prepTime + recipe.cookTime} mins • {recipe.servings} serv
-                    </Text>
-                  </View>
-
-                  <Text className="font-bold text-base text-text-primary mb-1" numberOfLines={1}>
-                    {recipe.title}
-                  </Text>
-
-                  {Boolean(recipe.description) && (
-                    <Text
-                      className="font-regular text-xs text-text-secondary leading-4"
-                      numberOfLines={1}
-                    >
-                      {recipe.description}
-                    </Text>
-                  )}
-                </View>
-
-                <TouchableOpacity
-                  activeOpacity={0.7}
-                  onPress={() => handleToggleFavorite(fav.recipeId)}
-                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                  className="w-9 h-9 rounded-full bg-background border border-border items-center justify-center"
+                Failed to load favourites
+              </Text>
+              <Text
+                style={{ fontFamily: fonts.regular }}
+                className="text-xs text-text-secondary text-center mt-1 mb-4"
+              >
+                {error.message}
+              </Text>
+              <TouchableOpacity
+                onPress={() => refetchFavorites()}
+                className="px-4 py-2 rounded-xl bg-primary-tint"
+              >
+                <Text
+                  style={{ fontFamily: fonts.semiBold }}
+                  className="text-xs text-primary-dark"
                 >
-                  <Ionicons name="bookmark" size={18} color={colors.primaryDark} />
-                </TouchableOpacity>
+                  Retry
+                </Text>
               </TouchableOpacity>
-            );
-          })
-        )}
-      </ScrollView>
+            </View>
+          ) : (
+            collectionCards.map((card) => (
+              <CollectionCollageCard
+                key={card.id}
+                title={card.title}
+                recipeCount={card.recipeCount}
+                images={card.images}
+                onPress={() => onOpenCollection?.(card.id)}
+              />
+            ))
+          )}
+        </ScrollView>
       )}
 
-      {/* Fallback inline recipe screen if not handled by root navigator */}
-      {!onSelectRecipe && selectedRecipeId && (
-        <RecipeDetailScreen
-          recipeId={selectedRecipeId}
-          onBack={() => setSelectedRecipeId(null)}
-        />
-      )}
+      {/* Floating Action Button (+) matching RecipesScreen, MealsScreen & GroceryListScreen */}
+      <TouchableOpacity
+        activeOpacity={0.9}
+        onPress={handleOpenCreateModal}
+        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        accessibilityLabel="Create collection"
+        className="absolute right-5 bottom-4 w-14 h-14 rounded-[12px] bg-primary items-center justify-center"
+      >
+        <Ionicons name="add" size={28} color={colors.onPrimary || '#0F2A0F'} />
+      </TouchableOpacity>
     </View>
   );
 };

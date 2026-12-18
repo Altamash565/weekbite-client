@@ -13,6 +13,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFavorites, useRecipes, useToggleFavorite } from '../hooks/useRecipes';
+import { useCollectionsStore } from '../store/collections.store';
 import { Recipe, RecipeCategory } from '../types/recipes.types';
 import { RecipeDetailModal } from '../components/recipe-detail-modal';
 import { ChefIllustration } from '../components/chef-illustration';
@@ -55,6 +56,7 @@ export const HomeDiscoverScreen: React.FC = () => {
 
   const { data: favorites = [], refetch: refetchFavorites } = useFavorites();
   const toggleFavoriteMutation = useToggleFavorite();
+  const openSaveModal = useCollectionsStore((s) => s.openSaveModal);
 
   const favoriteIds = useMemo(() => {
     return new Set(favorites.map((f) => f.recipeId));
@@ -89,7 +91,12 @@ export const HomeDiscoverScreen: React.FC = () => {
 
   const handleToggleFavorite = (recipeId: string) => {
     const isFavorited = favoriteIds.has(recipeId);
-    toggleFavoriteMutation.mutate({ recipeId, isFavorited });
+    if (isFavorited) {
+      toggleFavoriteMutation.mutate({ recipeId, isFavorited: true });
+    } else {
+      const target = recipesData?.recipes?.find((r) => r.id === recipeId);
+      openSaveModal(recipeId, target?.title ?? '');
+    }
   };
 
   const displayName = user?.name ? user.name.split(' ')[0] : 'there';

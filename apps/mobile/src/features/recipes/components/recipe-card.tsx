@@ -9,6 +9,7 @@ interface RecipeCardProps {
   layout?: 'grid' | 'list';
   cardWidth?: number;
   onPress: () => void;
+  onLongPress?: () => void;
 }
 
 function formatDuration(totalMinutes: number): string {
@@ -25,6 +26,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
   layout = 'grid',
   cardWidth,
   onPress,
+  onLongPress,
 }) => {
   const [imageError, setImageError] = useState(false);
   const totalTime = (recipe.prepTime || 0) + (recipe.cookTime || 0);
@@ -34,6 +36,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
       <TouchableOpacity
         activeOpacity={0.85}
         onPress={onPress}
+        onLongPress={onLongPress}
         style={cardWidth ? { width: cardWidth } : undefined}
         className="mb-4"
       >
@@ -84,6 +87,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
     <TouchableOpacity
       activeOpacity={0.82}
       onPress={onPress}
+      onLongPress={onLongPress}
       className="flex-row items-center py-3 border-b border-border/40"
     >
       <View className="w-16 h-16 rounded-xl overflow-hidden bg-[#F3F5F0] border border-border/50 mr-3.5 items-center justify-center">

@@ -18,6 +18,7 @@ import { fonts } from '../../../shared/theme/tokens';
 import { toast } from '../../../shared/services/toast';
 import { openActionSheet } from '../../../shared/services/action-sheet';
 import { EditRecipeModal } from '../components/edit-recipe-modal';
+import { useCollectionsStore } from '../store/collections.store';
 
 interface RecipeDetailScreenProps {
   recipeId: string;
@@ -47,6 +48,7 @@ export const RecipeDetailScreen: React.FC<RecipeDetailScreenProps> = ({
   const { data: favorites = [] } = useFavorites();
   const toggleFavoriteMutation = useToggleFavorite();
   const deleteMutation = useDeleteRecipe();
+  const openSaveModal = useCollectionsStore((s) => s.openSaveModal);
 
   const isFavorited = useMemo(() => {
     return favorites.some((f) => f.recipeId === recipeId);
@@ -101,7 +103,11 @@ export const RecipeDetailScreen: React.FC<RecipeDetailScreenProps> = ({
   };
 
   const handleToggleFavorite = () => {
-    toggleFavoriteMutation.mutate({ recipeId, isFavorited });
+    if (isFavorited) {
+      toggleFavoriteMutation.mutate({ recipeId, isFavorited: true });
+    } else {
+      openSaveModal(recipeId, recipe?.title ?? '');
+    }
   };
 
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -119,6 +125,16 @@ export const RecipeDetailScreen: React.FC<RecipeDetailScreenProps> = ({
               iconColor: isFavorited ? '#16A34A' : undefined,
               onPress: handleToggleFavorite,
             },
+            ...(isFavorited
+              ? [
+                  {
+                    id: 'collection',
+                    label: 'Save to Collection',
+                    icon: 'folder-outline' as const,
+                    onPress: () => openSaveModal(recipeId, recipe?.title ?? ''),
+                  },
+                ]
+              : []),
             {
               id: 'edit',
               label: 'Edit Recipe',

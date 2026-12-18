@@ -8,9 +8,16 @@ export * from './components/create-recipe-modal';
 export * from './components/edit-recipe-modal';
 export * from './components/layout-mode-toggle';
 export * from './components/chef-illustration';
+export * from './components/wishlist-illustration';
+export * from './components/collection-collage-card';
+export * from './components/create-collection-modal';
+export * from './components/save-to-collection-modal';
+export * from './components/collection-recipe-picker-modal';
+export * from './store/collections.store';
 export * from './screens/recipes-screen';
 export * from './screens/create-recipe-screen';
 export * from './screens/home-discover-screen';
 export * from './screens/favourites-screen';
+export * from './screens/collection-detail-screen';
 export * from './screens/recipe-detail-screen';
 

@@ -21,6 +21,11 @@ import { BlurTargetProvider } from '../shared/services/blur-target';
 import { useCurrentUser } from '../features/auth';
 import { CreateMealPlanModal, MealPickerModal, MealTypeOptionsSheet } from '../features/meals';
 import { AddGroceryItemsModal, CreateGroceryListModal } from '../features/groceries';
+import {
+  CollectionRecipePickerModal,
+  CreateCollectionModal,
+  SaveToCollectionModal,
+} from '../features/recipes';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -96,7 +101,10 @@ export function RootLayout() {
               </BlurTargetView>
               <CreateMealPlanModal />
               <CreateGroceryListModal />
+              <CreateCollectionModal />
+              <SaveToCollectionModal />
               <AddGroceryItemsModal />
+              <CollectionRecipePickerModal />
               <MealTypeOptionsSheet />
               <BlurredActionSheetHost />
               <MealPickerModal />
