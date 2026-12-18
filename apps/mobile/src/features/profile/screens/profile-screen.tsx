@@ -222,8 +222,15 @@ export const ProfileScreen: React.FC = () => {
               />
             ) : (
               <Text
-                style={{ fontFamily: fonts.bold }}
-                className="text-[20px] text-white"
+                style={{
+                  fontFamily: fonts.bold,
+                  fontSize: 20,
+                  lineHeight: 24,
+                  textAlign: 'center',
+                  textAlignVertical: 'center',
+                  includeFontPadding: false,
+                }}
+                className="text-white"
               >
                 {initial}
               </Text>

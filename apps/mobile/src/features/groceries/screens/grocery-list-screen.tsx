@@ -229,15 +229,9 @@ export const GroceryListScreen: React.FC<GroceryListScreenProps> = ({ onOpenList
               <ShoppingCartIllustration size={210} />
               <Text
                 style={{ fontFamily: fonts.bold }}
-                className="text-[18px] text-text-primary text-center mt-4"
+                className="text-[20px] text-text-primary text-center mt-5 tracking-tight"
               >
-                No grocery lists yet
-              </Text>
-              <Text
-                style={{ fontFamily: fonts.regular }}
-                className="text-sm text-text-secondary text-center mt-1.5 leading-5"
-              >
-                Tap the + button to create your first shopping list for the week.
+                Add items to your grocery list
               </Text>
             </View>
           }

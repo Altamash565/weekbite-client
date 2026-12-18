@@ -11,9 +11,12 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import Svg, { Path } from 'react-native-svg';
+import { useQueryClient } from '@tanstack/react-query';
 import { useDeleteRecipe, useFavorites, useRecipeDetail, useToggleFavorite } from '../hooks/useRecipes';
 import { useCurrentUser } from '../../auth';
+import { apiClient } from '../../../shared/api/api-client';
 import { fonts } from '../../../shared/theme/tokens';
 import { toast } from '../../../shared/services/toast';
 import { openActionSheet } from '../../../shared/services/action-sheet';
@@ -43,6 +46,7 @@ export const RecipeDetailScreen: React.FC<RecipeDetailScreenProps> = ({
   onBack,
 }) => {
   const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
   const { data: user } = useCurrentUser();
   const { data: recipe, isLoading, error } = useRecipeDetail(recipeId);
   const { data: favorites = [] } = useFavorites();
@@ -112,33 +116,134 @@ export const RecipeDetailScreen: React.FC<RecipeDetailScreenProps> = ({
 
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
 
-  const handleOpenRecipeMenu = () => {
+  const handleSaveToMealPlan = () => {
+    const today = new Date();
+    const dateIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+    const addSlot = async (mealType: 'BREAKFAST' | 'LUNCH' | 'DINNER' | 'SNACK') => {
+      try {
+        await apiClient.post('/meal-plans', {
+          date: dateIso,
+          mealType,
+          recipeId,
+        });
+        await queryClient.invalidateQueries({ queryKey: ['meal-plans'] });
+        const label = mealType.charAt(0) + mealType.slice(1).toLowerCase();
+        toast.success('Added to meal plan', `${label} • Today`);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Could not add to meal plan.';
+        toast.error('Failed to add', message);
+      }
+    };
+
     openActionSheet({
+      title: 'Save to meal plans',
+      variant: 'plain',
       sections: [
         {
           type: 'rows',
           rows: [
             {
-              id: 'favourite',
-              label: isFavorited ? 'Remove from Favourites' : 'Add to Favourites',
-              icon: isFavorited ? 'bookmark' : 'bookmark-outline',
-              iconColor: isFavorited ? '#16A34A' : undefined,
-              onPress: handleToggleFavorite,
+              id: 'breakfast',
+              label: 'Breakfast (Today)',
+              icon: 'sunny',
+              onPress: () => {
+                void addSlot('BREAKFAST');
+              },
             },
-            ...(isFavorited
-              ? [
-                  {
-                    id: 'collection',
-                    label: 'Save to Collection',
-                    icon: 'folder-outline' as const,
-                    onPress: () => openSaveModal(recipeId, recipe?.title ?? ''),
-                  },
-                ]
-              : []),
+            {
+              id: 'lunch',
+              label: 'Lunch (Today)',
+              icon: 'restaurant',
+              onPress: () => {
+                void addSlot('LUNCH');
+              },
+            },
+            {
+              id: 'dinner',
+              label: 'Dinner (Today)',
+              icon: 'moon',
+              onPress: () => {
+                void addSlot('DINNER');
+              },
+            },
+            {
+              id: 'snack',
+              label: 'Snack (Today)',
+              icon: 'cafe',
+              onPress: () => {
+                void addSlot('SNACK');
+              },
+            },
+          ],
+        },
+      ],
+    });
+  };
+
+  const handleOpenRecipeMenu = () => {
+    openActionSheet({
+      title: 'Recipe options',
+      variant: 'plain',
+      sections: [
+        {
+          type: 'rows',
+          rows: [
+            {
+              id: 'collection',
+              label: 'Save to collections',
+              icon: 'bookmark',
+              renderIcon: () => (
+                <MaterialCommunityIcons
+                  name="bookmark-plus"
+                  size={21}
+                  color="#111611"
+                />
+              ),
+              onPress: () => openSaveModal(recipeId, recipe?.title ?? ''),
+            },
+            {
+              id: 'meal-plan',
+              label: 'Save to meal plans',
+              icon: 'calendar',
+              renderIcon: () => (
+                <MaterialCommunityIcons
+                  name="calendar-month"
+                  size={21}
+                  color="#111611"
+                />
+              ),
+              onPress: handleSaveToMealPlan,
+            },
             {
               id: 'edit',
-              label: 'Edit Recipe',
-              icon: 'create-outline',
+              label: 'Edit recipe',
+              icon: 'pencil',
+              renderIcon: () => (
+                <Svg width={21} height={21} viewBox="0 0 24 24" fill="none">
+                  <Path
+                    d="M11 5H6.5C4.567 5 3 6.567 3 8.5V17.5C3 19.433 4.567 21 6.5 21H15.5C17.433 21 19 19.433 19 17.5V13"
+                    stroke="#111611"
+                    strokeWidth={2.1}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <Path
+                    d="M10.2 10.8L18 3A2.121 2.121 0 0 1 21 6L13.2 13.8L9.2 14.8L10.2 10.8Z"
+                    stroke="#111611"
+                    strokeWidth={2.1}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <Path
+                    d="M16 5L19 8"
+                    stroke="#111611"
+                    strokeWidth={2.1}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </Svg>
+              ),
               onPress: () => {
                 if (!isOwner) {
                   toast.warning(
@@ -150,16 +255,17 @@ export const RecipeDetailScreen: React.FC<RecipeDetailScreenProps> = ({
                 setIsEditModalOpen(true);
               },
             },
-          ],
-        },
-        {
-          type: 'rows',
-          rows: [
             {
               id: 'delete',
-              label: 'Delete Recipe',
-              icon: 'trash-outline',
-              destructive: true,
+              label: 'Delete recipe',
+              icon: 'trash',
+              renderIcon: () => (
+                <MaterialCommunityIcons
+                  name="trash-can"
+                  size={21}
+                  color="#111611"
+                />
+              ),
               onPress: () => {
                 if (!isOwner) {
                   toast.warning(

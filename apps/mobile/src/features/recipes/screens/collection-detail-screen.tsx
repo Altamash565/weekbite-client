@@ -367,7 +367,7 @@ export const CollectionDetailScreen: React.FC<CollectionDetailScreenProps> = ({
               style={{ fontFamily: fonts.bold }}
               className="text-[20px] text-text-primary text-center mt-5 tracking-tight"
             >
-              Add recipes to your collection
+              Add recipes to your favourites
             </Text>
           </View>
         }

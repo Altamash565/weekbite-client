@@ -32,6 +32,7 @@ export const BlurredActionSheetHost: React.FC = () => {
   const blurTargetRef = useBlurTargetRef();
   const visible = useActionSheetStore((s) => s.visible);
   const title = useActionSheetStore((s) => s.title);
+  const variant = useActionSheetStore((s) => s.variant);
   const sections = useActionSheetStore((s) => s.sections);
   const storeClose = useActionSheetStore((s) => s.closeSheet);
 
@@ -139,16 +140,44 @@ export const BlurredActionSheetHost: React.FC = () => {
       <Animated.View
         style={[
           sheetStyle,
-          { paddingBottom: Math.max(insets.bottom + 10, 24) },
+          { paddingBottom: Math.max(insets.bottom + 14, 28) },
+          variant === 'plain'
+            ? {
+                shadowColor: '#0F1F0F',
+                shadowOffset: { width: 0, height: -8 },
+                shadowOpacity: 0.08,
+                shadowRadius: 24,
+                elevation: 16,
+              }
+            : undefined,
         ]}
-        className="bg-surface rounded-t-[28px] px-4 pt-2.5 border-t border-border/60"
+        className={
+          variant === 'plain'
+            ? 'bg-surface rounded-t-[30px] px-5 pt-3'
+            : 'bg-surface rounded-t-[28px] px-4 pt-2.5 border-t border-border/60'
+        }
       >
-        <View className="w-10 h-1 rounded-full bg-border self-center mb-3 mt-0.5" />
+        <View
+          className={
+            variant === 'plain'
+              ? 'w-11 h-1 rounded-full bg-[#DCE1DC] self-center mt-0.5 mb-5'
+              : 'w-10 h-1 rounded-full bg-border self-center mb-3 mt-0.5'
+          }
+        />
 
         {Boolean(title) && (
           <Text
-            style={{ fontFamily: fonts.bold }}
-            className="text-sm text-text-secondary text-center px-4 mb-3"
+            style={{
+              fontFamily: fonts.bold,
+              ...(variant === 'plain'
+                ? { fontSize: 19, letterSpacing: -0.35, color: '#111611' }
+                : null),
+            }}
+            className={
+              variant === 'plain'
+                ? 'text-center px-4 mb-5'
+                : 'text-sm text-text-secondary text-center px-4 mb-3'
+            }
             numberOfLines={1}
           >
             {title}
@@ -196,6 +225,48 @@ export const BlurredActionSheetHost: React.FC = () => {
                     </TouchableOpacity>
                   ))}
                 </View>
+              </View>
+            );
+          }
+
+          if (variant === 'plain') {
+            return (
+              <View key={`plain-${sectionIdx}`} className={mbClass}>
+                {section.rows.map((row, rowIdx) => {
+                  const isLastRow = rowIdx === section.rows.length - 1;
+                  const rowColor = row.destructive ? colors.error : '#111611';
+                  const iconColor = row.iconColor ?? rowColor;
+
+                  return (
+                    <React.Fragment key={row.id}>
+                      <TouchableOpacity
+                        activeOpacity={0.55}
+                        onPress={() => handleClose(row.onPress)}
+                        className="flex-row items-center px-1.5 py-4 min-h-[60px]"
+                      >
+                        <View className="w-9 h-9 rounded-xl bg-surface-low/80 items-center justify-center mr-3.5">
+                          {row.renderIcon ? (
+                            row.renderIcon()
+                          ) : (
+                            <Ionicons name={row.icon} size={20} color={iconColor} />
+                          )}
+                        </View>
+                        <Text
+                          style={{
+                            fontFamily: fonts.bold,
+                            color: rowColor,
+                            letterSpacing: -0.15,
+                          }}
+                          className="text-[16px] flex-1"
+                        >
+                          {row.label}
+                        </Text>
+                      </TouchableOpacity>
+
+                      {!isLastRow && <View className="h-[1px] bg-[#EEF1ED] ml-14 mr-1" />}
+                    </React.Fragment>
+                  );
+                })}
               </View>
             );
           }
